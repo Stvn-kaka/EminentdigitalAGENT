@@ -18,7 +18,11 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function byId(list, id) { return list.filter(function (x) { return String(x.id) === String(id); })[0]; }
-  function money(n, d) { d = d || 0; return cfg.currency + Number(n || 0).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  var CURR = [['₦', 'Naira', 1500], ['$', 'US dollar', 1], ['£', 'Pound', 0.79], ['€', 'Euro', 0.92], ['KSh', 'Kenyan shilling', 129], ['GH₵', 'Ghana cedi', 15], ['R', 'Rand', 18]];
+  /* Demo figures are stored in dollars and shown in the chosen currency. Live data is already in the client's own currency. */
+  function rateOf() { var c = CURR.filter(function (x) { return x[0] === cfg.currency; })[0]; return DB.demo && c ? c[2] : 1; }
+  function money(n, d) { var r = rateOf(); d = r >= 100 ? 0 : (d || 0); return cfg.currency + Number((n || 0) * r).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  function moneyShort(n) { var v = (n || 0) * rateOf(), s = cfg.currency; if (v >= 1e6) return s + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M'; if (v >= 1e3) return s + Math.round(v / 1e3) + 'k'; return s + Math.round(v); }
   function pct(n) { return Math.round((n || 0) * 100) + '%'; }
   function pad(n) { return String(n).padStart(2, '0'); }
   function nowHHMM() { var d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
@@ -68,6 +72,8 @@
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
+    download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1-1.5 2M12 17h.01"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>'
   };
   function icon(n, s) {
@@ -195,6 +201,8 @@
         '<div class="foot">' +
           (DB.demo ? '<span class="chip t-warn" style="justify-self:start">Demo data</span>' : '') +
           '<div class="me"><span class="av">' + esc(initials(user.name)) + '</span><div style="min-width:0"><b>' + esc(user.name) + '</b><span>' + ROLE_LABEL[user.role] + '</span></div></div>' +
+          (isStandalone() ? '' : '<button class="btn sm" data-act="install">' + icon('download', 16) + 'Install app</button>') +
+          '<button class="btn sm" data-act="tour">' + icon('help', 16) + 'Take the tour</button>' +
           '<button class="btn sm" data-act="signout">' + icon('logout', 16) + 'Sign out</button>' +
           '<div class="by">Powered by <a href="https://devlaunchdigital.vercel.app" target="_blank" rel="noopener">DevLaunch Digital</a></div>' +
         '</div>' +
@@ -203,7 +211,7 @@
         '<header class="topbar">' +
           '<div class="brand-s"><span class="mark">' + esc(cfg.brand.charAt(0)) + '</span><span>' + title + '</span></div>' +
           '<h1>' + title + '</h1><span class="sp"></span>' +
-          '<button class="cmdbtn" data-act="palette">' + icon('search', 17) + '<span>Ask an agent or search</span><kbd>Ctrl K</kbd></button>' +
+          '<button class="cmdbtn" data-act="palette">' + icon('search', 17) + '<span>Tell your agent what to do</span><kbd>Ctrl K</kbd></button>' +
           '<button class="iconbtn" data-act="go" data-to="approvals" aria-label="Approvals, ' + pend + ' waiting">' + icon('bell', 19) + (pend ? '<span class="badge">' + pend + '</span>' : '') + '</button>' +
           '<button class="iconbtn" data-act="theme" aria-label="Switch between light and dark">' + icon(isDark() ? 'sun' : 'moon', 19) + '</button>' +
         '</header>' +
@@ -225,10 +233,10 @@
     var intro = false; try { intro = !sessionStorage.getItem('eda.intro'); sessionStorage.setItem('eda.intro', '1'); } catch (e) { intro = false; }
     var first = esc(user.name.split(' ')[0]);
 
-    var p1 = greet() + ', ' + first + '. Your agents are <span class="hl ' + h.band.k + '">' + h.band.phrase + '</span> today.';
+    var p1 = greet() + ', ' + first + '. Your agent is <span class="hl ' + h.band.k + '">' + h.band.phrase + '</span> today.';
     var leadsLine = m.cur.leads + ' leads came in this week and ' + m.cur.won + ' became customers, a conversion rate of ' + pct(m.cur.conv) + '.';
     var p2 = can('money')
-      ? 'You spent ' + money(m.cur.spend) + ' and brought in ' + money(m.cur.revenue) + ', about ' + cfg.currency + m.cur.roas.toFixed(1) + ' back for every ' + cfg.currency + '1. ' + leadsLine
+      ? 'You spent ' + money(m.cur.spend) + ' and brought in ' + money(m.cur.revenue) + ', about ' + m.cur.roas.toFixed(1) + ' times what you spent. ' + leadsLine
       : leadsLine;
     var p3 = '';
     if (can('money') && (best || worst)) {
@@ -415,7 +423,7 @@
     return 'M' + x + ',' + (y + h) + ' V' + (y + r) + ' Q' + x + ',' + y + ' ' + (x + r) + ',' + y + ' H' + (x + w - r) + ' Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + ' V' + (y + h) + ' Z';
   }
   function barChart(id, days, lab) {
-    var W = chartW(), H = 210, L = 44, R = 8, T = 10, B = 24, n = days.length, gw = (W - L - R) / n;
+    var W = chartW(), H = 210, L = 54, R = 8, T = 10, B = 24, n = days.length, gw = (W - L - R) / n;
     var mx = Math.max.apply(null, days.map(function (d) { return Math.max(d.spend, d.revenue); }));
     var max = niceMax(mx * 1.05), Y = function (v) { return T + (H - T - B) * (1 - v / max); };
     var bw = Math.max(3, Math.min(14, (gw - 6) / 2 - 1)), bars = '';
@@ -430,7 +438,7 @@
       rows: days.map(function (d) { return { label: fmtDay(d.date), vals: [{ name: 'Revenue', text: money(d.revenue), c: 'var(--s-rev)' }, { name: 'Spend', text: money(d.spend), c: 'var(--s-spend)' }] }; })
     };
     return '<div class="chart" data-chart="' + id + '"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(lab) + '">' +
-      gridAndLabels(W, H, L, R, T, B, max, function (v) { return money(v); }, days) + xLabels(W, L, R, H, days, true) + bars +
+      gridAndLabels(W, H, L, R, T, B, max, moneyShort, days) + xLabels(W, L, R, H, days, true) + bars +
       '<line class="xh" y1="' + T + '" y2="' + (H - B) + '" x1="0" x2="0" hidden/></svg><div class="tip" hidden></div></div>';
   }
   function attachCharts() {
@@ -457,7 +465,7 @@
     var m = E.metrics(S, range), cur = m.cur, p = m.prev, days = m.days;
     var within = cur.cpl <= cfg.targetCpl;
     var k1 = kpi('Spend', money(cur.spend), cur.spend, p && p.spend, { lower: true }) + kpi('Revenue', money(cur.revenue), cur.revenue, p && p.revenue) +
-      kpi('Return on spend', cfg.currency + cur.roas.toFixed(1), cur.roas, p && p.roas, { note: 'Back for every ' + cfg.currency + '1 spent' }) + kpi('Cost per lead', money(cur.cpl, 2), cur.cpl, p && p.cpl, { lower: true });
+      kpi('Return on spend', cur.roas.toFixed(1) + 'x', cur.roas, p && p.roas, { note: 'Revenue for every 1 spent' }) + kpi('Cost per lead', money(cur.cpl, 2), cur.cpl, p && p.cpl, { lower: true });
     var k2 = kpi('Leads', cur.leads, cur.leads, p && p.leads) + kpi('Customers won', cur.won, cur.won, p && p.won) +
       kpi('Conversion', pct(cur.conv), cur.conv, p && p.conv) + kpi('Target cost per lead', money(cfg.targetCpl, 2), 0, null, { note: within ? 'You are inside target' : 'You are above target' });
 
@@ -512,7 +520,7 @@
         '<div class="foot"><span>' + tasks + (tasks === 1 ? ' task today' : ' tasks today') + ', last run ' + minsText(a.last) + '</span></div>' +
         '<div class="foot"><button class="btn sm" data-act="go" data-to="tasks?agent=' + a.id + '">See tasks</button>' + btn + '</div></article>';
     }).join('');
-    return '<div class="page-head"><div><p>Your team of ' + S.agents.length + ' agents. Each one has a job, a health score and a task list.</p></div></div><div class="cards">' + cards + '</div>';
+    return '<div class="page-head"><div><p>' + cfg.brand + ' works as ' + S.agents.length + ' specialists. Each one has a job, a health score and a task list.</p></div></div><div class="cards">' + cards + '</div>';
   }
 
   /* ---- connectors ---- */
@@ -564,9 +572,9 @@
         row('Accent colour', 'Used for buttons and highlights. Green and red keep their meaning.', '<div class="swatches">' + sw2 + '</div>') +
         row('Theme', 'Follow the phone, or choose.', seg('theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])) +
         row('Density', 'Compact fits more on screen.', seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']])) +
-        row('Currency symbol', 'Applied to every amount.', '<select class="in" data-set="currency">' + ['$', '₦', '£', '€'].map(function (c) { return '<option' + (cfg.currency === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>') +
+        row('Currency', 'Shown on every amount. Demo figures convert at a fixed rate; live figures come in your own currency.', '<select class="in" data-set="currency">' + CURR.map(function (c) { return '<option value="' + c[0] + '"' + (cfg.currency === c[0] ? ' selected' : '') + '>' + c[0] + ' ' + c[1] + '</option>'; }).join('') + '</select>') +
       '</section>' +
-      '<section class="card"><div class="chead"><h2>Targets</h2></div>' + row('Target cost per lead', 'Campaigns above this are flagged. Far above it, they are marked as losing money.', '<input class="in" type="number" min="0" step="0.5" data-set="targetCpl" value="' + cfg.targetCpl + '">') + '</section>' +
+      '<section class="card"><div class="chead"><h2>Targets</h2></div>' + row('Target cost per lead', 'Campaigns above this are flagged. Far above it, they are marked as losing money.', '<input class="in" type="number" min="0" step="' + (rateOf() >= 100 ? 100 : 0.5) + '" data-set="targetCpl" value="' + (Math.round(cfg.targetCpl * rateOf() * 100) / 100) + '">') + '</section>' +
       '<section class="card"><div class="chead"><h2>Ask me before</h2></div>' +
         row('Changing ads', 'Pausing or scaling a campaign always waits for an approval.', sw('ask.ads', cfg.ask.ads)) +
         row('Publishing posts', 'Applies to the Content and Social agents once the engine is connected.', sw('ask.posts', cfg.ask.posts)) +
@@ -579,6 +587,8 @@
         row('Try it on this device', 'On iPhone, add the app to your Home Screen first.', '<button class="btn" data-act="test-notify">' + icon('bell', 16) + 'Send a test</button>') +
       '</section>' +
       '<section class="card"><div class="chead"><h2>Account</h2></div>' +
+        (isStandalone() ? '' : row('Install the app', 'Put it on your home screen or desktop so it opens like any other app.', '<button class="btn" data-act="install">' + icon('download', 16) + 'Install</button>')) +
+        row('App tour', 'A quick walk through every screen.', '<button class="btn" data-act="tour">' + icon('help', 16) + 'Take the tour</button>') +
         (DB.demo ? row('Reset demo data', 'Puts every task, lead and approval back to the starting demo.', '<button class="btn" data-act="reset-demo">Reset</button>') : '') +
         row('Signed in as', esc(user.name) + ', ' + ROLE_LABEL[user.role], '<button class="btn" data-act="signout">' + icon('logout', 16) + 'Sign out</button>') +
       '</section></div>';
@@ -606,6 +616,7 @@
     attachCharts();
     window.scrollTo(0, y);
     if (ovl && ovl.kind === 'drawer' && ovl.id != null) refreshTask();
+    tourDraw();
   }
   function go(to) {
     var target = '#/' + to;
@@ -774,13 +785,15 @@
     var html = head(cfg.brand, esc(user.name) + ', ' + ROLE_LABEL[user.role]) + '<div class="body"><div class="sheet-nav">' +
       items.map(function (n) { return '<button class="nav" data-act="go-close" data-to="' + n.id + '">' + icon(n.icon, 20) + '<span>' + n.label + '</span></button>'; }).join('') +
       '<button class="nav" data-act="theme-close">' + icon(isDark() ? 'sun' : 'moon', 20) + '<span>' + (isDark() ? 'Switch to light' : 'Switch to dark') + '</span></button>' +
+      (isStandalone() ? '' : '<button class="nav" data-act="install">' + icon('download', 20) + '<span>Install app</span></button>') +
+      '<button class="nav" data-act="tour">' + icon('help', 20) + '<span>Take the tour</span></button>' +
       '<button class="nav" data-act="signout">' + icon('logout', 20) + '<span>Sign out</span></button></div><p class="muted small" style="margin-top:14px">Powered by <a href="https://devlaunchdigital.vercel.app" target="_blank" rel="noopener">DevLaunch Digital</a></p></div>';
     openOverlay('sheet', html, { label: 'More', focus: '.nav' });
   }
 
   /* ---- command palette ---- */
   function openPalette() {
-    var html = '<div class="pal-in">' + icon('sparkle', 20) + '<input id="palIn" placeholder="Ask an agent or search: pause weekend promo" autocomplete="off" aria-label="Command"></div><div class="pal-list" id="palList" role="listbox"></div><div class="pal-foot">Type a command, or pick a suggestion. Changes to ads always ask for approval first.</div>';
+    var html = '<div class="pal-in">' + icon('sparkle', 20) + '<input id="palIn" placeholder="Tell your agent what to do: pause weekend promo" autocomplete="off" aria-label="Command"></div><div class="pal-list" id="palList" role="listbox"></div><div class="pal-foot">Type a command, or pick a suggestion. Changes to ads always ask for approval first.</div>';
     openOverlay('palette', html, { label: 'Ask an agent or search', focus: '#palIn' });
     pal = { items: [], sel: 0 }; palRender('');
   }
@@ -850,6 +863,82 @@
   }
   function stopTick() { if (tickTimer) clearInterval(tickTimer); tickTimer = null; }
 
+
+  /* ============ guided tour ============ */
+  var tour = null;
+  function tourSteps() {
+    var has = function (id) { return navItems().some(function (n) { return n.id === id; }); };
+    var S2 = [
+      { v: 'overview', t: 'Welcome to ' + cfg.brand, x: 'This is where you watch your agent work. It shows what is running, what it is earning and what needs you. This tour takes about a minute.' },
+      { v: 'overview', sel: '.brief-card', t: 'Your daily briefing', x: 'Written in plain words. It sums up the week, names your best and weakest campaign, and says what is waiting for you.' },
+      { v: 'overview', sel: '.health', t: 'Is it working?', x: 'One score out of 100. It drops when tasks fail, a tool disconnects, a campaign loses money or approvals pile up. Tap a count to see those tasks.' },
+      { v: 'tasks', nav: 'tasks', t: 'Tasks', x: 'Everything your agent is running, paused, queued or finished. Pause, resume or retry any task. If a tool is missing, the task tells you which one to connect.' },
+      { v: 'approvals', nav: 'approvals', t: 'Approvals', x: 'Your agent drafts, you decide. Replies, posts and ad changes wait here. Edit a draft before approving if you like. Nothing goes out until you approve.' },
+      { v: 'leads', nav: 'leads', t: 'Leads', x: 'Every enquiry in one list. Change a lead’s stage as you talk to them and your conversion rate updates on its own.' }
+    ];
+    if (has('performance')) S2.push({ v: 'performance', nav: 'performance', t: 'Performance', x: 'Where money goes and what comes back. Charts show leads and revenue per day, and each campaign gets a verdict: earning or losing money.' });
+    S2.push({ v: 'agents', nav: 'agents', t: 'Agents', x: 'Your agent works as a team of specialists. Each has a job and a health score. Pause or start any of them.' });
+    if (has('connectors')) S2.push({ v: 'connectors', nav: 'connectors', t: 'Connectors', x: 'The tools your agent uses, like Meta Ads, WhatsApp and Canva. See what is connected, what needs attention, and connect more.' });
+    if (has('activity')) S2.push({ v: 'activity', nav: 'activity', t: 'Activity', x: 'A record of everything your agent and your team did, newest first.' });
+    if (has('team')) S2.push({ v: 'team', nav: 'team', t: 'Team', x: 'Invite people and choose what each can do. Admins see everything. Staff can approve replies but not see money.' });
+    S2.push({ v: 'overview', sels: ['.cmdbtn', '.fab'], t: 'Tell your agent what to do', x: 'Press Ctrl+K on desktop, or tap the green button on your phone. Try “pause weekend promo” or “retry failed”. Ad changes always ask for approval first.' });
+    if (has('settings')) S2.push({ v: 'settings', nav: 'settings', t: 'Settings', x: 'Rename the app, pick your colour and currency, set your target cost per lead, and choose what your agent must ask before doing. You can also install the app here.' });
+    return S2;
+  }
+  function visible(el) { return el && el.getClientRects().length > 0; }
+  function tourTarget(st) {
+    var sels = st.nav ? ['.side [data-to="' + st.nav + '"]', '.bottom [data-to="' + st.nav + '"]', '.bottom [data-act="more"]'] : (st.sels || (st.sel ? [st.sel] : []));
+    for (var i = 0; i < sels.length; i++) { var el = $(sels[i]); if (visible(el)) return el; }
+    return null;
+  }
+  function tourStart() {
+    closeOverlay(); tour = { i: 0, steps: tourSteps() };
+    if (route.view !== tour.steps[0].v) location.hash = '#/' + tour.steps[0].v; else tourDraw(true);
+  }
+  function tourNext(d) {
+    if (!tour) return;
+    var n = tour.i + d;
+    if (n >= tour.steps.length) return tourEnd(false);
+    if (n < 0) return;
+    tour.i = n; tour.focus = true;
+    var v = tour.steps[n].v;
+    if (route.view !== v) location.hash = '#/' + v; else tourDraw(true);
+  }
+  function tourEnd(skipped) {
+    try { localStorage.setItem('eda.tour.' + user.id, '1'); } catch (e) { /* ignore */ }
+    tour = null; tourDraw();
+    toast(skipped ? 'Tour closed. You can replay it from Settings or More.' : 'That is the tour. Replay it any time from Settings or More.');
+  }
+  function tourDraw(focus) {
+    var old = $('#tour'); if (old) old.remove();
+    $$('.tour-hl').forEach(function (e) { e.classList.remove('tour-hl'); });
+    if (!tour || !user) return;
+    var st = tour.steps[tour.i], el = tourTarget(st), n = tour.steps.length, last = tour.i === n - 1;
+    if (el) { el.classList.add('tour-hl'); try { el.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
+    var dots = ''; for (var i = 0; i < n; i++) dots += '<i' + (i === tour.i ? ' class="on"' : '') + '></i>';
+    var d = document.createElement('div'); d.id = 'tour'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'App tour');
+    d.innerHTML = '<div class="tour-top"><span class="tour-dots" aria-label="Step ' + (tour.i + 1) + ' of ' + n + '">' + dots + '</span>' + (last ? '' : '<button class="tour-skip" data-act="tour-end">Skip tour</button>') + '</div>' +
+      '<h3>' + esc(st.t) + '</h3><p>' + esc(st.x) + '</p>' +
+      '<div class="tour-btns"><button class="btn" data-act="tour-back"' + (tour.i ? '' : ' disabled') + '>Back</button><button class="btn primary" data-act="tour-next">' + (last ? 'Done' : 'Next') + '</button></div>';
+    document.body.appendChild(d);
+    if (focus || tour.focus) { var b = d.querySelector('[data-act="tour-next"]'); if (b) b.focus({ preventScroll: true }); tour.focus = false; }
+  }
+
+  /* ============ install the app ============ */
+  var deferredInstall = null;
+  function isStandalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredInstall = e; });
+  window.addEventListener('appinstalled', function () { deferredInstall = null; toast('Installed. Open it from your home screen.'); if (user) render(); });
+  async function installApp() {
+    if (deferredInstall) { var p = deferredInstall; deferredInstall = null; p.prompt(); try { await p.userChoice; } catch (e) { /* ignore */ } return; }
+    var ua = navigator.userAgent, ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), android = /Android/.test(ua), steps;
+    if (ios) steps = ['Open this page in Safari. Other apps’ built-in browsers can’t install it.', 'Tap the Share button, the square with an arrow, at the bottom of the screen.', 'Scroll down and tap Add to Home Screen.', 'Tap Add. The app now opens full screen from your home screen.'];
+    else if (android) steps = ['Open this page in Chrome.', 'Tap the three dots at the top right.', 'Tap Install app, or Add to Home screen.', 'Confirm. The app now opens full screen from your home screen.'];
+    else steps = ['Look for the install icon at the right end of the address bar and click it.', 'If you do not see it, open the browser menu and choose Install ' + cfg.brand + '.', 'Confirm. It opens in its own window, like any other app.'];
+    var html = head('Install ' + cfg.brand, 'It opens like a normal app and works from your home screen.') + '<div class="body"><ol class="howto">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' + (ios ? '<p class="muted small" style="margin-top:12px">On iPhone, installing is also what lets alerts reach you.</p>' : '') + '</div><footer><button class="btn primary" data-act="close">Got it</button></footer>';
+    openOverlay('modal', html, { label: 'Install the app', focus: '.btn.primary' });
+  }
+
   /* ============ events ============ */
   document.addEventListener('click', async function (e) {
     var el = e.target.closest('[data-act]'); if (!el) return;
@@ -884,6 +973,11 @@
       case 'set': return setSetting(el.dataset.k, el.dataset.v);
       case 'accent': return setSetting('accent', el.dataset.c);
       case 'test-notify': return testNotify();
+      case 'install': return installApp();
+      case 'tour': closeOverlay(); return tourStart();
+      case 'tour-next': return tourNext(1);
+      case 'tour-back': return tourNext(-1);
+      case 'tour-end': return tourEnd(true);
       case 'reset-demo': S = await DB.reset(); toast('Demo data reset.'); return render();
       case 'insight':
         if (el.dataset.type === 'nav') return go(id);
@@ -897,6 +991,7 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && user) { e.preventDefault(); return ovl ? closeOverlay() : openPalette(); }
     if (e.key === '/' && user && !ovl && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); return openPalette(); }
     if (e.key === 'Escape' && ovl) return closeOverlay();
+    if (e.key === 'Escape' && tour) return tourEnd(true);
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.task[role="button"]')) { e.preventDefault(); return openTask(e.target.dataset.id); }
     if (ovl && ovl.kind === 'palette') {
       if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1); } else if (e.key === 'Enter') { e.preventDefault(); runIntent(pal.items[pal.sel]); }
@@ -910,7 +1005,7 @@
   document.addEventListener('input', function (e) { if (e.target.id === 'palIn') palRender(e.target.value); });
   document.addEventListener('change', async function (e) {
     var el = e.target;
-    if (el.dataset.set) { var v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value; if (el.dataset.set === 'brand' && !String(v).trim()) v = 'Eminent Digital Agent'; return setSetting(el.dataset.set, v); }
+    if (el.dataset.set) { var v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value; if (el.dataset.set === 'targetCpl') v = v / rateOf(); if (el.dataset.set === 'brand' && !String(v).trim()) v = 'Eminent Digital Agent'; return setSetting(el.dataset.set, v); }
     if (el.dataset.act === 'task-agent') return go('tasks?' + (route.q.status ? 'status=' + route.q.status + '&' : '') + (el.value !== 'all' ? 'agent=' + el.value : ''));
     if (el.dataset.act === 'lead-stage') { var l = byId(S.leads, el.dataset.id), label = STAGES.filter(function (s) { return s[0] === el.value; })[0][1]; await DB.updateLead(l.id, { stage: el.value }); await DB.addActivity(user.name, l.name + ' marked ' + label.toLowerCase(), 'lead'); toast(l.name + ': ' + label); return render(); }
     if (el.dataset.act === 'role') { var u = byId(S.team, el.dataset.id); await DB.setRole(u.id, el.value); await DB.addActivity(user.name, 'Changed ' + u.name + ' to ' + ROLE_LABEL[el.value], 'team'); toast(u.name + ' is now ' + ROLE_LABEL[el.value] + '.'); return render(); }
@@ -935,6 +1030,8 @@
   function enter() {
     $('#login').hidden = true; $('#app').hidden = false;
     route = parseHash(); render(); startTick();
+    var seen = false; try { seen = !!localStorage.getItem('eda.tour.' + user.id); } catch (e) { seen = true; }
+    if (!seen) setTimeout(function () { if (user && !tour && !ovl) tourStart(); }, 900);
   }
   async function signOut() { closeOverlay(); await DB.signOut(); user = null; location.hash = ''; showLogin(); }
   async function submitLogin(email, pw) {
@@ -951,6 +1048,8 @@
     submitLogin(em, pw);
   });
   $$('[data-demo]').forEach(function (b) { b.addEventListener('click', function () { $('#email').value = b.dataset.demo; $('#password').value = 'demo1234'; submitLogin(b.dataset.demo, 'demo1234'); }); });
+
+  (function () { var b = $('#installLogin'); if (!b) return; b.hidden = isStandalone(); b.addEventListener('click', installApp); window.addEventListener('beforeinstallprompt', function () { b.hidden = isStandalone(); }); })();
 
   window.addEventListener('resize', function () {
     if (!user) return; clearTimeout(resize.t);
