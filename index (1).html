@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F3F5F1">
+<meta name="description" content="Eminent Digital Agent: see what your AI agents are running, earning and waiting on.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Eminent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Schibsted+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<title>Eminent Digital Agent</title>
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <div class="login-brand">
+    <div>
+      <div class="mark" id="loginMark">E</div>
+      <div class="login-name" id="loginBrand">Eminent Digital Agent</div>
+    </div>
+    <p class="login-tag">Your AI agent, and the place you watch it work: what it is running, what it is earning, and what needs you.</p>
+    <p class="login-by">Powered by <a href="https://devlaunchdigital.vercel.app" target="_blank" rel="noopener">DevLaunch Digital</a></p>
+  </div>
+  <form class="login-form" id="loginForm" novalidate>
+    <h1>Sign in</h1>
+    <p class="muted">Use the email your admin invited.</p>
+    <label class="f" for="email">Email</label>
+    <input class="in" id="email" type="email" autocomplete="username" inputmode="email" required>
+    <label class="f" for="password">Password</label>
+    <input class="in" id="password" type="password" autocomplete="current-password" required>
+    <p class="form-error" id="loginError" role="alert"></p>
+    <button class="btn primary block" type="submit" id="loginBtn">Sign in</button>
+    <div class="demo-box" id="demoBox" hidden>
+      <p>Demo mode. Pick a role to look around. Real accounts switch on when the database is connected.</p>
+      <div class="demo-roles">
+        <button class="btn sm" type="button" data-demo="admin@eminent.demo">Admin</button>
+        <button class="btn sm" type="button" data-demo="dev@eminent.demo">Developer</button>
+        <button class="btn sm" type="button" data-demo="staff@eminent.demo">Staff</button>
+      </div>
+    </div>
+    <button class="btn sm" type="button" id="installLogin" hidden style="margin-top:14px">Install the app on this device</button>
+  </form>
+</section>
+
+<div id="app" class="app" hidden></div>
+<div id="overlay" aria-live="off"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
