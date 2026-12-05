@@ -29,7 +29,7 @@
     accent: '#0E7C4A',
     theme: 'system',
     density: 'comfortable',
-    currency: '$',
+    currency: '₦',
     targetCpl: 5,
     ask: { ads: true, posts: true, replies: true },
     notify: { push: true, whatsapp: true, email: false }
@@ -76,7 +76,7 @@
       ],
       approvals: [
         { id: 'a1', status: 'pending', kind: 'Ad change', agent: 'ads', title: 'Pause Website retargeting', created: minsAgo(14), risk: 'medium', ref: { type: 'campaign', id: 'c2', action: 'pause' }, taskId: 3, text: '' },
-        { id: 'a2', status: 'pending', kind: 'WhatsApp reply', agent: 'inbox', title: 'Reply to Sarah O.', created: minsAgo(22), risk: 'low', text: 'Hi Sarah, thanks for reaching out. Our standard package starts at $250 and includes setup and one week of support. Would a short call tomorrow work for you?' },
+        { id: 'a2', status: 'pending', kind: 'WhatsApp reply', agent: 'inbox', title: 'Reply to Sarah O.', created: minsAgo(22), risk: 'low', text: 'Hi Sarah, thanks for reaching out. Our standard package starts at ₦150,000 and includes setup and one week of support. Would a short call tomorrow work for you?' },
         { id: 'a3', status: 'pending', kind: 'WhatsApp reply', agent: 'inbox', title: 'Reply to David M.', created: minsAgo(35), risk: 'low', text: 'Hi David, yes, we can deliver within Abuja in 2 days. I can send a quote today if you share the quantity you need.' },
         { id: 'a4', status: 'pending', kind: 'Social post', agent: 'content', title: 'Facebook post for Friday', created: minsAgo(61), risk: 'low', text: 'New week, new results. Here is how local businesses are saving hours every week with simple automation. Message us to see how it could work for you.' }
       ],
