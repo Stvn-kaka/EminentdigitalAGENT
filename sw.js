@@ -1,8 +1,8 @@
 // Eminent Digital Agent service worker.
 // Network first so updates show straight away, cache as the offline fallback.
 // Push handlers are ready for the notification step.
-const CACHE = "eda-v4";
-const SHELL = ["./", "index.html", "styles.css", "data.js", "engine.js", "app.js", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const CACHE = "eda-v5";
+const SHELL = ["./", "index.html", "styles.css", "config.js", "supabase.js", "data.js", "engine.js", "app.js", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));

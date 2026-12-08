@@ -235,7 +235,8 @@
 
     var p1 = greet() + ', ' + first + '. Your agent is <span class="hl ' + h.band.k + '">' + h.band.phrase + '</span> today.';
     var leadsLine = m.cur.leads + ' leads came in this week and ' + m.cur.won + ' became customers, a conversion rate of ' + pct(m.cur.conv) + '.';
-    var p2 = can('money')
+    var noData = !m.cur.spend && !m.cur.leads && !m.cur.revenue;
+    var p2 = noData ? 'No numbers yet. Once your engine starts reporting, spend, leads and revenue show up here.' : can('money')
       ? 'You spent ' + money(m.cur.spend) + ' and brought in ' + money(m.cur.revenue) + ', about ' + m.cur.roas.toFixed(1) + ' times what you spent. ' + leadsLine
       : leadsLine;
     var p3 = '';
@@ -485,7 +486,9 @@
     }).join('');
 
     var visual;
-    if (ui.perfTable) {
+    if (!days.length) {
+      visual = '<section class="card c-12">' + emptyBox('No numbers yet', 'Daily spend, leads and revenue appear here once your engine starts sending them.') + '</section>';
+    } else if (ui.perfTable) {
       visual = '<section class="card c-12"><div class="chead"><h2>Daily numbers</h2></div><div class="tscroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Spend</th><th class="r">Revenue</th><th class="r">Leads</th><th class="r">Customers</th></tr></thead><tbody>' +
         days.slice().reverse().map(function (d) { return '<tr><td>' + fmtDay(d.date) + '</td><td class="r">' + money(d.spend) + '</td><td class="r">' + money(d.revenue) + '</td><td class="r">' + d.leads + '</td><td class="r">' + d.won + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
     } else {
@@ -517,7 +520,7 @@
       }
       return '<article class="card mini"><div class="nm"><h3>' + esc(a.name) + '</h3><span class="chip t-' + a.status + '">' + AGENT_ST[a.status] + '</span></div><p>' + esc(a.role) + '</p>' +
         '<div><div class="muted small" style="display:flex;justify-content:space-between"><span>Health</span><span class="num">' + a.health + '%</span></div><div class="bar" style="--c:' + bar + ';margin-top:6px"><i style="width:' + a.health + '%"></i></div></div>' +
-        '<div class="foot"><span>' + tasks + (tasks === 1 ? ' task today' : ' tasks today') + ', last run ' + minsText(a.last) + '</span></div>' +
+        '<div class="foot"><span>' + tasks + (tasks === 1 ? ' task today' : ' tasks today') + ', ' + (a.last == null ? 'not run yet' : 'last run ' + minsText(a.last)) + '</span></div>' +
         '<div class="foot"><button class="btn sm" data-act="go" data-to="tasks?agent=' + a.id + '">See tasks</button>' + btn + '</div></article>';
     }).join('');
     return '<div class="page-head"><div><p>' + cfg.brand + ' works as ' + S.agents.length + ' specialists. Each one has a job, a health score and a task list.</p></div></div><div class="cards">' + cards + '</div>';
@@ -528,7 +531,7 @@
     var chipT = c.status === 'connected' ? '<span class="chip t-win">' + icon('check', 13) + 'Connected</span>' : c.status === 'error' ? '<span class="chip t-loss">' + icon('alert', 13) + 'Needs attention</span>' : '<span class="chip t-neutral">Not connected</span>';
     var btn = c.status === 'connected' ? '<button class="btn sm" data-act="connect" data-id="' + c.id + '">Manage</button>' : '<button class="btn sm primary" data-act="connect" data-id="' + c.id + '">' + (c.status === 'error' ? 'Reconnect' : 'Connect') + '</button>';
     return '<article class="card mini"><div class="nm"><h3>' + esc(c.name) + '</h3>' + chipT + '</div><p>' + esc(c.desc) + '</p>' +
-      '<div class="foot"><span>' + esc(c.category) + ', powers ' + esc(c.powers) + '</span></div><div class="foot"><span>' + (c.status === 'available' ? 'Not set up yet' : c.status === 'error' ? esc(c.last) : 'Last checked ' + esc(c.last)) + '</span>' + (can('connect') ? btn : '') + '</div></article>';
+      '<div class="foot"><span>' + esc(c.category) + ', powers ' + esc(c.powers) + '</span></div><div class="foot"><span>' + (c.status === 'available' ? 'Not set up yet' : c.status === 'error' ? esc(c.last) : (c.last ? 'Last checked ' + esc(c.last) : 'Connected')) + '</span>' + (can('connect') ? btn : '') + '</div></article>';
   }
   function vConnectors() {
     var g = function (st) { return S.connectors.filter(function (c) { return c.status === st; }); };
@@ -732,13 +735,14 @@
     var c = byId(S.connectors, id); if (!c) return;
     if (!can('connect')) return toast('Only admins and developers can connect tools.', 'bad');
     var connected = c.status === 'connected';
-    var field = c.auth === 'apikey'
+    var field = c.auth === 'apikey' && DB.demo
       ? '<label class="f" for="ck">' + esc(c.keyLabel || 'API key') + '</label><input class="in" id="ck" type="password" autocomplete="off" placeholder="Paste it here"><p class="muted small" style="margin-top:6px">Stored on the server, never on this device.</p>'
+      : !DB.demo ? '<div class="callout" style="--c:var(--info)">' + icon('plug', 18) + '<div><b>Setup happens in your engine</b>Once the Make scenario for ' + esc(c.name) + ' is running, it reports its status here by itself. While you are testing, you can mark it connected by hand.</div></div>'
       : '<div class="callout" style="--c:var(--info)">' + icon('plug', 18) + '<div><b>You will approve access on ' + esc(c.name) + '</b>You choose what the agents can see. You can disconnect any time.</div></div>';
     var html = head((connected ? 'Manage ' : c.status === 'error' ? 'Reconnect ' : 'Connect ') + c.name, esc(c.desc)) +
       '<form id="connForm" data-id="' + c.id + '"><div class="body">' +
-      (connected ? '<dl class="kv"><dt>Status</dt><dd>Connected</dd><dt>Last checked</dt><dd>' + esc(c.last) + '</dd><dt>Powers</dt><dd>' + esc(c.powers) + '</dd></dl>' : '<p>Agents that use it: <b>' + esc(c.powers) + '</b>.</p>' + field + (DB.demo ? '<p class="muted small" style="margin-top:10px">Demo mode: this simulates the connection. Real keys are used once the engine is connected.</p>' : '')) +
-      '</div><footer>' + (connected ? '<button type="button" class="btn danger" data-act="disconnect" data-id="' + c.id + '">Disconnect</button><button type="button" class="btn" data-act="close">Close</button>' : '<button type="button" class="btn" data-act="close">Cancel</button><button type="submit" class="btn primary" id="connGo">' + (c.status === 'error' ? 'Reconnect' : 'Connect') + '</button>') + '</footer></form>';
+      (connected ? '<dl class="kv"><dt>Status</dt><dd>Connected</dd><dt>Last checked</dt><dd>' + esc(c.last) + '</dd><dt>Powers</dt><dd>' + esc(c.powers) + '</dd></dl>' : '<p>Agents that use it: <b>' + esc(c.powers) + '</b>.</p>' + field + (DB.demo ? '<p class="muted small" style="margin-top:10px">Demo mode: this simulates the connection.</p>' : '')) +
+      '</div><footer>' + (connected ? '<button type="button" class="btn danger" data-act="disconnect" data-id="' + c.id + '">Disconnect</button><button type="button" class="btn" data-act="close">Close</button>' : '<button type="button" class="btn" data-act="close">Cancel</button><button type="submit" class="btn primary" id="connGo">' + (!DB.demo ? 'Mark as connected' : c.status === 'error' ? 'Reconnect' : 'Connect') + '</button>') + '</footer></form>';
     openOverlay('modal', html, { label: 'Connect ' + c.name });
   }
   async function doConnect(id) {
@@ -1016,8 +1020,24 @@
     if (f.id === 'connForm') return doConnect(f.dataset.id);
     if (f.id === 'taskForm') { var title = $('#nt-t').value.trim(); if (!title) return; var ag = $('#nt-a').value, now = $('#nt-r').value === 'now'; closeOverlay(); return newTaskFrom(ag, title, now); }
     if (f.id === 'leadForm') { var n = $('#nl-n').value.trim(); if (!n) return; await DB.addLead({ name: n, source: $('#nl-s').value, note: $('#nl-o').value.trim() || 'No note yet' }); await DB.addActivity(user.name, 'Added lead: ' + n, 'lead'); closeOverlay(); toast('Added ' + n + '.'); return render(); }
-    if (f.id === 'inviteForm') { var nm = $('#iv-n').value.trim(), em = $('#iv-e').value.trim(); if (!nm || !em) return; await DB.inviteMember({ name: nm, email: em, role: $('#iv-r').value }); await DB.addActivity(user.name, 'Invited ' + nm, 'team'); closeOverlay(); toast('Invite saved for ' + nm + '. Emails send once the database is connected.'); return render(); }
+    if (f.id === 'inviteForm') { var nm = $('#iv-n').value.trim(), em = $('#iv-e').value.trim(); if (!nm || !em) return; try { await DB.inviteMember({ name: nm, email: em, role: $('#iv-r').value }); } catch (ex) { return toast(ex.message, 'bad'); } await DB.addActivity(user.name, 'Invited ' + nm, 'team'); closeOverlay(); toast('Invite saved for ' + nm + '.'); return render(); }
   });
+
+
+  /* ---- live data hooks ---- */
+  function wireLive() {
+    var prev = null;
+    DB.onError = function (m) { toast(m, 'bad'); };
+    DB.onChange = function () {
+      if (!user) return;
+      var n = pendingApprovals().length;
+      if (prev != null && n > prev) { toast('New approval waiting.'); if (cfg.notify.push) notifyDevice(cfg.brand, 'An approval is waiting for you.', 'approval'); }
+      prev = n;
+      var ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      render();
+    };
+  }
 
   /* ============ login and boot ============ */
   function showLogin() {
@@ -1031,12 +1051,12 @@
     $('#login').hidden = true; $('#app').hidden = false;
     route = parseHash(); render(); startTick();
     var seen = false; try { seen = !!localStorage.getItem('eda.tour.' + user.id); } catch (e) { seen = true; }
-    if (!seen) setTimeout(function () { if (user && !tour && !ovl) tourStart(); }, 900);
+    if (!seen) setTimeout(function () { if (user && !tour && !ovl && route.view === 'overview') tourStart(); }, 900);
   }
   async function signOut() { closeOverlay(); await DB.signOut(); user = null; location.hash = ''; showLogin(); }
   async function submitLogin(email, pw) {
     var btn = $('#loginBtn'), err = $('#loginError'); err.textContent = ''; btn.disabled = true; btn.textContent = 'Signing in…';
-    try { user = await DB.signIn(email, pw); S = await DB.load(); enter(); }
+    try { user = await DB.signIn(email, pw); S = await DB.load(); cfg = DB.getSettings(); applySettings(); enter(); }
     catch (ex) { err.textContent = ex.message || 'Could not sign in.'; $('#password').focus(); }
     btn.disabled = false; btn.textContent = 'Sign in';
   }
@@ -1060,8 +1080,9 @@
 
   (async function boot() {
     cfg = DB.getSettings(); applySettings(); lastW = chartW();
-    S = await DB.load(); user = await DB.session();
-    if (user) enter(); else showLogin();
+    user = await DB.session(); S = await DB.load(); cfg = DB.getSettings(); applySettings();
+    wireLive();
+    if (user) { enter(); if (DB.lastError) toast('Showing saved data. ' + DB.lastError, 'bad'); } else showLogin();
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
   })();
 })();

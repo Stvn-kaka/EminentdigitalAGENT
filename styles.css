@@ -367,3 +367,19 @@ input[type="color"].sw-custom { width: 30px; height: 30px; padding: 0; border: 0
 .chart svg [hidden] { display: none; }
 .item .go { margin-left: auto; }
 .side .brand b { overflow-wrap: anywhere; }
+
+/* ---------- tour and install ---------- */
+.tour-hl { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 12px; }
+.card.tour-hl, .brief-card.tour-hl { border-radius: var(--radius, 16px); }
+#tour { position: fixed; z-index: 70; right: 24px; bottom: 24px; width: 340px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.22); animation: fade .18s ease; }
+#tour h3 { margin: 10px 0 6px; font-size: 17px; }
+#tour p { margin: 0 0 14px; color: var(--ink-2); line-height: 1.5; font-size: 14.5px; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; }
+.tour-dots { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.tour-dots i.on { background: var(--accent); width: 16px; border-radius: 4px; }
+.tour-skip { background: none; border: 0; color: var(--ink-3); font: inherit; font-size: 13px; padding: 6px; cursor: pointer; }
+.tour-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.howto { margin: 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.5; }
+@media (max-width: 899px) { #tour { right: 12px; left: 12px; width: auto; bottom: auto; top: 66px; } }
+@media (prefers-reduced-motion: reduce) { #tour { animation: none; } }

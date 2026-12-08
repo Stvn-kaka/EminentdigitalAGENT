@@ -14,8 +14,8 @@
     window.EDA_CONFIG || {}
   );
 
-  var DEMO = !EDA_CONFIG.SUPABASE_URL;
-  var KEY = 'eda.demo.v2', SKEY = 'eda.settings.v2', UKEY = 'eda.session.v2';
+  var DEMO = !EDA_CONFIG.SUPABASE_URL || /[?&]demo=1/.test(location.search);
+  var KEY = 'eda.demo.v2', SKEY = DEMO ? 'eda.settings.v2' : 'eda.settings.live', UKEY = 'eda.session.v2';
   var state = null, saveTimer = null;
 
   var pad = function (n) { return String(n).padStart(2, '0'); };
@@ -30,7 +30,7 @@
     theme: 'system',
     density: 'comfortable',
     currency: '₦',
-    targetCpl: 5,
+    targetCpl: DEMO ? 5 : 1500,
     ask: { ads: true, posts: true, replies: true },
     notify: { push: true, whatsapp: true, email: false }
   };
@@ -144,8 +144,223 @@
 
   function nid(prefix) { state.nextId += 1; return (prefix || '') + state.nextId; }
 
-  var DB = {
-    demo: DEMO,
+  /* ============ live mode: Supabase ============ */
+  function makeLive() {
+    var sb = null, me = null, rt = null, rtTimer = null, loadedOnce = false;
+    var AGENT_ORDER = ['ads', 'leads', 'inbox', 'content', 'social', 'reports', 'email', 'followup', 'research', 'billing'];
+    var blank = function () { return { v: 2, agents: [], tasks: [], approvals: [], campaigns: [], daily: [], leads: [], connectors: [], team: [], activity: [] }; };
+    function fill(target, src) { Object.keys(src).forEach(function (k) { target[k] = src[k]; }); return target; }
+    state = blank();
+
+    function client() {
+      if (!sb) {
+        if (!window.supabase) throw new Error('Could not load the sign-in service. Check your connection and refresh.');
+        sb = window.supabase.createClient(EDA_CONFIG.SUPABASE_URL, EDA_CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+      }
+      return sb;
+    }
+    function agoText(t) {
+      if (!t) return '';
+      var m = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 60000));
+      if (m < 1) return 'Just now'; if (m < 60) return m + ' min ago';
+      var h = Math.round(m / 60); if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+      var d = Math.round(h / 24); return d + (d === 1 ? ' day ago' : ' days ago');
+    }
+    var num = function (v) { return Number(v) || 0; };
+    var find = function (list, id) { return list.filter(function (x) { return String(x.id) === String(id); })[0]; };
+    function friendly(err) {
+      var m = (err && err.message) || 'Something went wrong.';
+      if (err && (err.code === '42501' || /row-level security|permission/i.test(m))) return 'Your role is not allowed to do that.';
+      if (/Failed to fetch|NetworkError|network/i.test(m)) return 'No connection. Your change was not saved.';
+      return m;
+    }
+    function fail(err) { if (LIVE.onError) LIVE.onError(friendly(err)); return refresh(); }
+
+    /* row mappers: database columns to the shapes the screens use */
+    function mTask(r) { return { id: r.id, agent: r.agent_id, title: r.title, status: r.status, progress: r.progress, day: r.day, time: r.time, priority: r.priority, connector: r.connector_id, log: r.log || [], error: r.error || undefined, note: r.note || '' }; }
+    function mApproval(r) { return { id: r.id, status: r.status, kind: r.kind, agent: r.agent_id, title: r.title, created: r.created_at, risk: r.risk, ref: r.ref || null, taskId: r.task_id, text: r.body || '', decided: r.decided_at, by: r.decided_by_name }; }
+    function mAgent(r) { return { id: r.id, name: r.name, role: r.role, status: r.status, health: r.health, last: r.last_run ? Math.max(0, Math.round((Date.now() - new Date(r.last_run).getTime()) / 60000)) : null }; }
+    function mConn(r) { return { id: r.id, name: r.name, category: r.category, status: r.status, auth: r.auth, keyLabel: r.key_label, desc: r.description, powers: r.powers, last: r.status === 'error' ? (r.error || 'Needs attention') : agoText(r.last_checked), error: r.error }; }
+    function mLead(r) { return { id: r.id, name: r.name, source: r.source, stage: r.stage, note: r.note, campaign: r.campaign || '', created: r.created_at }; }
+    function mCampaign(r) { return { id: r.id, name: r.name, status: r.status, spend: num(r.spend), leads: r.leads, won: r.won, revenue: num(r.revenue), clicks: 0, scaled: r.scaled }; }
+
+    function readLocal() { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } }
+
+    async function loadMe(user) {
+      var p = await client().from('profiles').select('*').eq('id', user.id).maybeSingle();
+      if (p.error || !p.data) throw new Error('Your account is not set up yet. Ask an admin.');
+      me = { id: p.data.id, name: p.data.name || user.email, email: p.data.email, role: p.data.role, status: p.data.status };
+      client().from('profiles').update({ last_seen: new Date().toISOString() }).eq('id', me.id).then(function () {}, function () {});
+      subscribe();
+      return me;
+    }
+
+    function subscribe() {
+      if (rt) return;
+      try {
+        rt = client().channel('eda-live').on('postgres_changes', { event: '*', schema: 'public' }, function () {
+          clearTimeout(rtTimer); rtTimer = setTimeout(refresh, 500);
+        }).subscribe();
+      } catch (e) { rt = null; }
+    }
+    async function refresh() { if (!me) return; await LIVE.load(); if (LIVE.onChange) LIVE.onChange(); }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    setInterval(function () { if (!document.hidden) refresh(); }, 60000);
+
+    async function run(q) {
+      var r = await q;
+      if (r.error) { await fail(r.error); throw r.error; }
+      return r;
+    }
+    async function upd(table, id, patch) {
+      var r = await client().from(table).update(patch).eq('id', id).select('id');
+      if (r.error) { await fail(r.error); return false; }
+      if (!r.data || !r.data.length) { await fail({ code: '42501' }); return false; }
+      return true;
+    }
+    function pick(patch, map) {
+      var out = {};
+      Object.keys(patch).forEach(function (k) { if (map[k] !== undefined) { if (map[k]) out[map[k]] = patch[k]; } else out[k] = patch[k]; });
+      return out;
+    }
+
+    var LIVE = {
+      demo: false, onChange: null, onError: null, lastError: null,
+
+      getSettings: function () {
+        var s = readLocal(), out = Object.assign({}, DEFAULT_SETTINGS, s);
+        out.ask = Object.assign({}, DEFAULT_SETTINGS.ask, s.ask || {});
+        out.notify = Object.assign({}, DEFAULT_SETTINGS.notify, s.notify || {});
+        return out;
+      },
+      saveSettings: function (s) {
+        try { localStorage.setItem(SKEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+        if (me && (me.role === 'admin' || me.role === 'dev')) {
+          client().from('settings').update({ brand: s.brand, accent: s.accent, currency: s.currency, target_cpl: s.targetCpl, ask: s.ask, notify: s.notify, updated_at: new Date().toISOString() }).eq('id', 1).then(function () {}, function () {});
+        }
+      },
+
+      signIn: async function (email, password) {
+        var r = await client().auth.signInWithPassword({ email: String(email).trim(), password: password });
+        if (r.error) throw new Error(/invalid/i.test(r.error.message) ? 'Email or password is incorrect.' : friendly(r.error));
+        try { return await loadMe(r.data.user); } catch (e) { await client().auth.signOut(); me = null; throw e; }
+      },
+      session: async function () {
+        try {
+          var r = await client().auth.getSession();
+          if (!r.data || !r.data.session) return null;
+          return await loadMe(r.data.session.user);
+        } catch (e) { return null; }
+      },
+      signOut: async function () {
+        me = null; loadedOnce = false;
+        try { if (rt) { client().removeChannel(rt); } } catch (e) { /* ignore */ }
+        rt = null; fill(state, blank());
+        try { await client().auth.signOut(); } catch (e) { /* ignore */ }
+      },
+
+      load: async function () {
+        if (!me) { fill(state, blank()); return state; }
+        var c = client(), since = new Date(); since.setDate(since.getDate() - 13);
+        try {
+          var q = await Promise.all([
+            c.from('agents').select('*'),
+            c.from('tasks').select('*').order('created_at', { ascending: false }).limit(200),
+            c.from('approvals').select('*').order('created_at', { ascending: false }).limit(100),
+            c.from('campaigns').select('*').order('name'),
+            c.from('daily_stats').select('*').gte('day', iso(since)).order('day'),
+            c.from('leads').select('*').order('created_at', { ascending: false }).limit(300),
+            c.from('connectors').select('*'),
+            c.from('profiles').select('*').order('created_at'),
+            c.from('activity').select('*').order('created_at', { ascending: false }).limit(120),
+            c.from('settings').select('*').eq('id', 1).maybeSingle()
+          ]);
+          var bad = q.map(function (r) { return r.error; }).filter(Boolean)[0];
+          if (bad) throw bad;
+          var rows = function (i) { return q[i].data || []; };
+          fill(state, {
+            v: 2,
+            agents: rows(0).map(mAgent).sort(function (a, b) { return AGENT_ORDER.indexOf(a.id) - AGENT_ORDER.indexOf(b.id); }),
+            tasks: rows(1).map(mTask),
+            approvals: rows(2).map(mApproval),
+            campaigns: rows(3).map(mCampaign),
+            daily: rows(4).map(function (r) { return { date: r.day, spend: num(r.spend), revenue: num(r.revenue), leads: r.leads, won: r.won }; }),
+            leads: rows(5).map(mLead),
+            connectors: rows(6).map(mConn),
+            team: rows(7).map(function (r) { return { id: r.id, name: r.name || r.email, email: r.email, role: r.role, status: r.status, last: r.last_seen }; }),
+            activity: rows(8).map(function (r) { return { id: r.id, t: r.created_at, who: r.who, text: r.text, type: r.type }; })
+          });
+          var s = q[9].data;
+          if (s) {
+            var loc = readLocal(), m = { brand: s.brand, accent: s.accent, currency: s.currency, ask: s.ask, notify: s.notify };
+            if (Number(s.target_cpl) !== 5) m.targetCpl = Number(s.target_cpl);   // 5 is the untouched database default
+            try { localStorage.setItem(SKEY, JSON.stringify(Object.assign(loc, m))); } catch (e) { /* ignore */ }
+          }
+          loadedOnce = true; LIVE.lastError = null;
+        } catch (e) { LIVE.lastError = friendly(e); }
+        return state;
+      },
+      reset: function () { return Promise.resolve(state); },
+      flush: function () {},
+
+      /* ---- tasks ---- */
+      updateTask: async function (id, patch) {
+        var t = find(state.tasks, id); if (t) Object.assign(t, patch);
+        await upd('tasks', id, Object.assign(pick(patch, { agent: 'agent_id', connector: 'connector_id' }), { updated_at: new Date().toISOString() }));
+        return t;
+      },
+      logTask: async function (id, line) {
+        var t = find(state.tasks, id), d = new Date();
+        if (t) { t.log.push(pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' ' + line); await upd('tasks', id, { log: t.log }); }
+        return t;
+      },
+      addTask: async function (t) {
+        var d = new Date(), row = Object.assign({ status: 'queued', progress: 0, day: 'today', time: pad(d.getHours()) + ':' + pad(d.getMinutes()), priority: 'normal', connector: null, log: [] }, t);
+        var r = await run(client().from('tasks').insert({ agent_id: row.agent, title: row.title, status: row.status, progress: row.progress, day: row.day, time: row.time, priority: row.priority, connector_id: row.connector, log: row.log, note: row.note || null }).select().single());
+        var task = mTask(r.data); state.tasks.unshift(task); return task;
+      },
+
+      /* ---- approvals ---- */
+      addApproval: async function (a) {
+        var r = await run(client().from('approvals').insert({ kind: a.kind, agent_id: a.agent, title: a.title, risk: a.risk || 'low', body: a.text || '', ref: a.ref || null, task_id: a.taskId || null }).select().single());
+        var ap = mApproval(r.data); state.approvals.unshift(ap); return ap;
+      },
+      decideApproval: async function (id, status, text, by) {
+        var a = find(state.approvals, id);
+        if (a) { a.status = status; a.decided = new Date().toISOString(); a.by = by; if (text != null) a.text = text; }
+        await upd('approvals', id, { status: status, body: text != null ? text : (a && a.text) || '', decided_by: me.id, decided_by_name: by, decided_at: new Date().toISOString() });
+        return a;
+      },
+
+      /* ---- campaigns, agents, connectors, leads, team ---- */
+      updateCampaign: async function (id, patch) { var c = find(state.campaigns, id); if (c) Object.assign(c, patch); await upd('campaigns', id, pick(patch, { clicks: null })); return c; },
+      updateAgent: async function (id, patch) { var a = find(state.agents, id); if (a) Object.assign(a, patch); await upd('agents', id, pick(patch, { last: null })); return a; },
+      setConnector: async function (id, patch) {
+        var c = find(state.connectors, id); if (c) Object.assign(c, patch);
+        var row = { status: patch.status, error: patch.error || null, last_checked: patch.status === 'connected' ? new Date().toISOString() : null };
+        if (patch.status === 'connected' && c) c.last = 'Just now';
+        await upd('connectors', id, row); return c;
+      },
+      addLead: async function (l) {
+        var r = await run(client().from('leads').insert({ name: l.name, source: l.source || 'Website', note: l.note || '', campaign: l.campaign || null, stage: l.stage || 'new' }).select().single());
+        var lead = mLead(r.data); state.leads.unshift(lead); return lead;
+      },
+      updateLead: async function (id, patch) { var l = find(state.leads, id); if (l) Object.assign(l, patch); await upd('leads', id, { stage: patch.stage }); return l; },
+      inviteMember: function () {
+        return Promise.reject(new Error('Add people in Supabase: Authentication, Users, Add user. They appear here after their first sign-in. One-tap email invites come with the engine step.'));
+      },
+      setRole: async function (id, role) { var u = find(state.team, id); if (u) u.role = role; await upd('profiles', id, { role: role }); return u; },
+      addActivity: async function (who, text, type) {
+        state.activity.unshift({ id: 'tmp' + Date.now(), t: new Date().toISOString(), who: who, text: text, type: type || 'task' });
+        if (state.activity.length > 120) state.activity.length = 120;
+        try { await client().from('activity').insert({ who: who, text: text, type: type || 'task' }); } catch (e) { /* activity is best effort */ }
+      }
+    };
+    return LIVE;
+  }
+
+  var DEMO_DB = {
+    demo: true,
 
     /* ---------- settings (per device for now; per workspace in Step 3) ---------- */
     getSettings: function () {
@@ -193,12 +408,12 @@
 
     /* ---------- write: tasks ---------- */
     updateTask: function (id, patch) {
-      var t = state.tasks.filter(function (x) { return x.id === id; })[0];
+      var t = state.tasks.filter(function (x) { return String(x.id) === String(id); })[0];
       if (t) Object.assign(t, patch);
       persist(); return Promise.resolve(t);
     },
     logTask: function (id, line) {
-      var t = state.tasks.filter(function (x) { return x.id === id; })[0];
+      var t = state.tasks.filter(function (x) { return String(x.id) === String(id); })[0];
       if (t) { var d = new Date(); t.log.push(pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' ' + line); }
       persist(); return Promise.resolve(t);
     },
@@ -215,24 +430,24 @@
       state.approvals.unshift(ap); persist(); return Promise.resolve(ap);
     },
     decideApproval: function (id, status, text, by) {
-      var a = state.approvals.filter(function (x) { return x.id === id; })[0];
+      var a = state.approvals.filter(function (x) { return String(x.id) === String(id); })[0];
       if (a) { a.status = status; a.decided = new Date().toISOString(); a.by = by; if (text != null) a.text = text; }
       persist(); return Promise.resolve(a);
     },
 
     /* ---------- write: campaigns, agents, connectors, leads, team ---------- */
     updateCampaign: function (id, patch) {
-      var c = state.campaigns.filter(function (x) { return x.id === id; })[0];
+      var c = state.campaigns.filter(function (x) { return String(x.id) === String(id); })[0];
       if (c) Object.assign(c, patch);
       persist(); return Promise.resolve(c);
     },
     updateAgent: function (id, patch) {
-      var a = state.agents.filter(function (x) { return x.id === id; })[0];
+      var a = state.agents.filter(function (x) { return String(x.id) === String(id); })[0];
       if (a) Object.assign(a, patch);
       persist(); return Promise.resolve(a);
     },
     setConnector: function (id, patch) {
-      var c = state.connectors.filter(function (x) { return x.id === id; })[0];
+      var c = state.connectors.filter(function (x) { return String(x.id) === String(id); })[0];
       if (c) Object.assign(c, patch);
       persist(); return Promise.resolve(c);
     },
@@ -241,16 +456,18 @@
       state.leads.unshift(lead); persist(); return Promise.resolve(lead);
     },
     updateLead: function (id, patch) {
-      var l = state.leads.filter(function (x) { return x.id === id; })[0];
+      var l = state.leads.filter(function (x) { return String(x.id) === String(id); })[0];
       if (l) Object.assign(l, patch);
       persist(); return Promise.resolve(l);
     },
+    onChange: null,
+    onError: null,
     inviteMember: function (m) {
       var u = Object.assign({ id: nid('u'), status: 'Invited', last: null }, m);
       state.team.push(u); persist(); return Promise.resolve(u);
     },
     setRole: function (id, role) {
-      var u = state.team.filter(function (x) { return x.id === id; })[0];
+      var u = state.team.filter(function (x) { return String(x.id) === String(id); })[0];
       if (u) u.role = role;
       persist(); return Promise.resolve(u);
     },
@@ -262,5 +479,5 @@
     flush: function () { clearTimeout(saveTimer); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
   };
 
-  window.DB = DB;
+  window.DB = DEMO ? DEMO_DB : makeLive();
 })();
