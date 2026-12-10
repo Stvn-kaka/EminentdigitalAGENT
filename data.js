@@ -148,7 +148,7 @@
   function makeLive() {
     var sb = null, me = null, rt = null, rtTimer = null, loadedOnce = false;
     var AGENT_ORDER = ['ads', 'leads', 'inbox', 'content', 'social', 'reports', 'email', 'followup', 'research', 'billing'];
-    var blank = function () { return { v: 2, agents: [], tasks: [], approvals: [], campaigns: [], daily: [], leads: [], connectors: [], team: [], activity: [] }; };
+    var blank = function () { return { v: 2, agents: [], tasks: [], approvals: [], campaigns: [], daily: [], leads: [], connectors: [], team: [], activity: [], questions: [] }; };
     function fill(target, src) { Object.keys(src).forEach(function (k) { target[k] = src[k]; }); return target; }
     state = blank();
 
@@ -183,6 +183,8 @@
     function mConn(r) { return { id: r.id, name: r.name, category: r.category, status: r.status, auth: r.auth, keyLabel: r.key_label, desc: r.description, powers: r.powers, last: r.status === 'error' ? (r.error || 'Needs attention') : agoText(r.last_checked), error: r.error }; }
     function mLead(r) { return { id: r.id, name: r.name, source: r.source, stage: r.stage, note: r.note, campaign: r.campaign || '', created: r.created_at }; }
     function mCampaign(r) { return { id: r.id, name: r.name, status: r.status, spend: num(r.spend), leads: r.leads, won: r.won, revenue: num(r.revenue), clicks: 0, scaled: r.scaled }; }
+
+    function mQuestion(r) { return { id: r.id, user: r.user_name || '', userId: r.user_id, text: r.question, status: r.status, answer: r.answer || '', created: r.created_at, answered: r.answered_at }; }
 
     function readLocal() { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } }
 
@@ -273,9 +275,10 @@
             c.from('connectors').select('*'),
             c.from('profiles').select('*').order('created_at'),
             c.from('activity').select('*').order('created_at', { ascending: false }).limit(120),
-            c.from('settings').select('*').eq('id', 1).maybeSingle()
+            c.from('settings').select('*').eq('id', 1).maybeSingle(),
+            c.from('questions').select('*').order('created_at', { ascending: false }).limit(60)
           ]);
-          var bad = q.map(function (r) { return r.error; }).filter(Boolean)[0];
+          var bad = q.slice(0, 10).map(function (r) { return r.error; }).filter(Boolean)[0];
           if (bad) throw bad;
           var rows = function (i) { return q[i].data || []; };
           fill(state, {
@@ -288,7 +291,9 @@
             leads: rows(5).map(mLead),
             connectors: rows(6).map(mConn),
             team: rows(7).map(function (r) { return { id: r.id, name: r.name || r.email, email: r.email, role: r.role, status: r.status, last: r.last_seen }; }),
-            activity: rows(8).map(function (r) { return { id: r.id, t: r.created_at, who: r.who, text: r.text, type: r.type }; })
+            activity: rows(8).map(function (r) { return { id: r.id, t: r.created_at, who: r.who, text: r.text, type: r.type }; }),
+            questions: rows(10).map(mQuestion),
+            researchReady: !q[10].error
           });
           var s = q[9].data;
           if (s) {
@@ -350,6 +355,22 @@
         return Promise.reject(new Error('Add people in Supabase: Authentication, Users, Add user. They appear here after their first sign-in. One-tap email invites come with the engine step.'));
       },
       setRole: async function (id, role) { var u = find(state.team, id); if (u) u.role = role; await upd('profiles', id, { role: role }); return u; },
+      /* ---- research questions (answered by the engine) ---- */
+      askQuestion: async function (text) {
+        var r = await client().from('questions').insert({ question: text, user_name: me.name }).select().single();
+        if (r.error) throw new Error(friendly(r.error));
+        var q = mQuestion(r.data); state.questions.unshift(q); return q;
+      },
+      retryQuestion: async function (id) {
+        var r = await client().from('questions').update({ status: 'pending' }).eq('id', id).select('id');
+        if (r.error || !r.data || !r.data.length) throw new Error(r.error ? friendly(r.error) : 'You can only retry your own questions.');
+        var q = find(state.questions, id); if (q) q.status = 'pending'; return q;
+      },
+      deleteQuestion: async function (id) {
+        var r = await client().from('questions').delete().eq('id', id).select('id');
+        if (r.error) throw new Error(friendly(r.error));
+        state.questions = state.questions.filter(function (x) { return String(x.id) !== String(id); }); return true;
+      },
       addActivity: async function (who, text, type) {
         state.activity.unshift({ id: 'tmp' + Date.now(), t: new Date().toISOString(), who: who, text: text, type: type || 'task' });
         if (state.activity.length > 120) state.activity.length = 120;
@@ -400,6 +421,7 @@
       try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
       try { state = raw ? JSON.parse(raw) : null; } catch (e) { state = null; }
       if (!state || state.v !== 2) { state = seed(); }
+      if (!state.questions) state.questions = [];
       alignDates(state);
       persist();
       return Promise.resolve(state);
@@ -462,6 +484,18 @@
     },
     onChange: null,
     onError: null,
+    askQuestion: function (text) {
+      var q = { id: nid('q'), user: 'You', userId: null, text: text, status: 'researching', answer: '', created: new Date().toISOString(), answered: null };
+      state.questions.unshift(q); persist();
+      setTimeout(function () {
+        q.status = 'done'; q.answered = new Date().toISOString();
+        q.answer = JSON.stringify({ answer: 'This is a sample answer. In your live workspace your agent searches the web for each question, reads the pages it finds and writes the answer here with links to its sources.', confidence: 'medium', sources: [], caveats: 'Demo mode: nothing was searched.' });
+        persist(); if (DEMO_DB.onChange) DEMO_DB.onChange();
+      }, 2500);
+      return Promise.resolve(q);
+    },
+    retryQuestion: function (id) { var q = state.questions.filter(function (x) { return String(x.id) === String(id); })[0]; if (q) q.status = 'researching'; persist(); return Promise.resolve(q); },
+    deleteQuestion: function (id) { state.questions = state.questions.filter(function (x) { return String(x.id) !== String(id); }); persist(); return Promise.resolve(true); },
     inviteMember: function (m) {
       var u = Object.assign({ id: nid('u'), status: 'Invited', last: null }, m);
       state.team.push(u); persist(); return Promise.resolve(u);

@@ -97,6 +97,7 @@
     { id: 'tasks', label: 'Tasks', icon: 'tasks', roles: ALL },
     { id: 'approvals', label: 'Approvals', icon: 'checkc', roles: ALL, badge: true },
     { id: 'leads', label: 'Leads', icon: 'users', roles: ALL },
+    { id: 'research', label: 'Research', icon: 'search', roles: ALL },
     { id: 'performance', label: 'Performance', icon: 'chart', roles: ['admin', 'dev'] },
     { id: 'agents', label: 'Agents', icon: 'bot', roles: ALL },
     { id: 'connectors', label: 'Connectors', icon: 'plug', roles: ['admin', 'dev'] },
@@ -597,7 +598,75 @@
       '</section></div>';
   }
 
-  var VIEWS = { overview: vOverview, tasks: vTasks, approvals: vApprovals, leads: vLeads, performance: vPerformance, agents: vAgents, connectors: vConnectors, activity: vActivity, team: vTeam, settings: vSettings };
+  /* ============ research ============ */
+  function parseAnswer(raw) {
+    var out = { answer: '', confidence: '', sources: [], caveats: '' };
+    if (!raw) return out;
+    var t = String(raw).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    var a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) {
+      try {
+        var j = JSON.parse(t.slice(a, b + 1));
+        if (j && typeof j.answer === 'string') {
+          out.answer = j.answer; out.confidence = String(j.confidence || '').toLowerCase();
+          out.caveats = typeof j.caveats === 'string' ? j.caveats : '';
+          out.sources = (Array.isArray(j.sources) ? j.sources : []).filter(function (x) { return x && typeof x.url === 'string' && /^https?:\/\//i.test(x.url); }).slice(0, 8);
+          return out;
+        }
+      } catch (e) { /* fall through to plain text */ }
+    }
+    out.answer = String(raw); return out;
+  }
+  function proseHtml(txt) {
+    return String(txt || '').split(/\n{2,}/).map(function (blk) {
+      var lines = blk.split('\n').filter(function (l) { return l.trim(); });
+      if (!lines.length) return '';
+      if (lines.every(function (l) { return /^\s*[-*]\s+/.test(l); })) return '<ul>' + lines.map(function (l) { return '<li>' + esc(l.replace(/^\s*[-*]\s+/, '')) + '</li>'; }).join('') + '</ul>';
+      return '<p>' + lines.map(esc).join('<br>') + '</p>';
+    }).join('');
+  }
+  function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+  function qCard(q) {
+    var mine = !q.userId || (user && q.userId === user.id);
+    var who = (!mine && q.user ? esc(q.user) + ', ' : '') + ago(q.created);
+    var stale = (q.status === 'researching' || q.status === 'pending') && (Date.now() - new Date(q.created).getTime() > 300000);
+    var body = '', st;
+    if (q.status === 'done') {
+      var r = parseAnswer(q.answer);
+      var conf = r.confidence === 'high' ? '<span class="chip t-win">' + icon('check', 13) + 'High confidence</span>' : r.confidence === 'medium' ? '<span class="chip t-warn">Medium confidence</span>' : r.confidence === 'low' ? '<span class="chip t-loss">' + icon('alert', 13) + 'Low confidence, double check</span>' : '';
+      st = conf;
+      body = '<div class="ans">' + proseHtml(r.answer) + '</div>' +
+        (r.caveats ? '<div class="callout">' + icon('alert', 16) + '<div>' + esc(r.caveats) + '</div></div>' : '') +
+        (r.sources.length ? '<div class="srcs"><b>Sources</b>' + r.sources.map(function (x) { return '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.title || host(x.url)) + '<span>' + esc(host(x.url)) + '</span></a>'; }).join('') + '</div>' : '<p class="muted small">No sources were returned for this answer. Treat it with care.</p>');
+    } else if (q.status === 'failed' || stale) {
+      st = '<span class="chip t-loss">' + icon('alert', 13) + (stale ? 'Taking too long' : 'Could not answer') + '</span>';
+      body = '<p class="muted">' + (stale ? 'This is taking longer than it should.' : 'The search did not finish.') + ' Try it again, or rephrase the question.</p><div class="acts"><button class="btn sm" data-act="ask-retry" data-id="' + q.id + '">' + icon('retry', 15) + 'Try again</button></div>';
+    } else {
+      st = '<span class="chip t-running">' + icon('clock', 13) + 'Researching</span>';
+      body = '<p class="muted working">Searching the web and reading sources. This usually takes under a minute.</p>';
+    }
+    return '<article class="card qa"><div class="qa-top"><div><b class="qq">' + esc(q.text) + '</b><span class="muted small">' + who + '</span></div><div class="qa-r">' + st + '<button class="iconbtn" data-act="ask-delete" data-id="' + q.id + '" aria-label="Delete this question">' + icon('x', 16) + '</button></div></div>' + body + '</article>';
+  }
+  function vResearch() {
+    var list = S.questions || [];
+    var head = '<div class="page-head"><div><p>Ask your agent to look something up. It searches the web, reads what it finds and answers with the sources, so you can check it yourself.</p></div></div>';
+    if (!DB.demo && S.researchReady === false) return head + '<div class="card"><div class="empty"><b>Research is not switched on yet</b>Your admin needs to finish one setup step. After that you can ask questions here.</div></div>';
+    var form = '<div class="card ask-box"><label class="f" for="askIn" style="margin-top:0">Your question</label><textarea class="in" id="askIn" rows="3" maxlength="2000" placeholder="For example: what do real estate companies in Nigeria usually pay per lead on Facebook ads?"></textarea>' +
+      '<div class="ask-foot"><span class="muted small">Answers come from the web and can be wrong. Check the sources before you act on anything important.</span><button class="btn primary" data-act="ask-send">' + icon('sparkle', 16) + 'Ask</button></div></div>';
+    var rows = list.length ? list.map(qCard).join('') : '<div class="card"><div class="empty"><b>No questions yet</b>Ask something above. Your questions and answers are kept here.</div></div>';
+    return head + form + '<div class="qa-list">' + rows + '</div>';
+  }
+  async function sendQuestion() {
+    var ta = $('#askIn'); if (!ta) return;
+    var text = ta.value.trim();
+    if (text.length < 3) return toast('Type your question first.', 'bad');
+    var btn = $('[data-act="ask-send"]'); if (btn) btn.disabled = true;
+    try { await DB.askQuestion(text); } catch (e) { if (btn) btn.disabled = false; return toast(e.message || 'Could not send your question.', 'bad'); }
+    toast('On it. Research usually takes under a minute.');
+    render();
+  }
+
+  var VIEWS = { overview: vOverview, tasks: vTasks, approvals: vApprovals, leads: vLeads, research: vResearch, performance: vPerformance, agents: vAgents, connectors: vConnectors, activity: vActivity, team: vTeam, settings: vSettings };
 
   /* ============ render ============ */
   function parseHash() {
@@ -880,6 +949,7 @@
       { v: 'approvals', nav: 'approvals', t: 'Approvals', x: 'Your agent drafts, you decide. Replies, posts and ad changes wait here. Edit a draft before approving if you like. Nothing goes out until you approve.' },
       { v: 'leads', nav: 'leads', t: 'Leads', x: 'Every enquiry in one list. Change a lead’s stage as you talk to them and your conversion rate updates on its own.' }
     ];
+    S2.splice(6, 0, { v: 'research', nav: 'research', t: 'Research', x: 'Ask a question and your agent searches the web, reads the sources and answers with links so you can check it. Good for competitors, prices and market questions.' });
     if (has('performance')) S2.push({ v: 'performance', nav: 'performance', t: 'Performance', x: 'Where money goes and what comes back. Charts show leads and revenue per day, and each campaign gets a verdict: earning or losing money.' });
     S2.push({ v: 'agents', nav: 'agents', t: 'Agents', x: 'Your agent works as a team of specialists. Each has a job and a health score. Pause or start any of them.' });
     if (has('connectors')) S2.push({ v: 'connectors', nav: 'connectors', t: 'Connectors', x: 'The tools your agent uses, like Meta Ads, WhatsApp and Canva. See what is connected, what needs attention, and connect more.' });
@@ -966,6 +1036,9 @@
       case 'new-task': return openNewTask();
       case 'approve': return decide(id, 'approved');
       case 'reject': return decide(id, 'rejected');
+      case 'ask-send': return sendQuestion();
+      case 'ask-retry': try { await DB.retryQuestion(id); toast('Trying again.'); } catch (ex) { toast(ex.message, 'bad'); } return render();
+      case 'ask-delete': try { await DB.deleteQuestion(id); } catch (ex) { toast(ex.message, 'bad'); } return render();
       case 'add-lead': return openAddLead();
       case 'invite': return openInvite();
       case 'agent-pause': return agentToggle(id, 'paused');
@@ -994,6 +1067,7 @@
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && user) { e.preventDefault(); return ovl ? closeOverlay() : openPalette(); }
     if (e.key === '/' && user && !ovl && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); return openPalette(); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id === 'askIn') { e.preventDefault(); return sendQuestion(); }
     if (e.key === 'Escape' && ovl) return closeOverlay();
     if (e.key === 'Escape' && tour) return tourEnd(true);
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.task[role="button"]')) { e.preventDefault(); return openTask(e.target.dataset.id); }
@@ -1025,6 +1099,16 @@
 
 
   /* ---- live data hooks ---- */
+  setInterval(function () {
+    if (!user || DB.demo || document.hidden || route.view !== 'research') return;
+    if (!(S.questions || []).some(function (q) { return q.status === 'pending' || q.status === 'researching'; })) return;
+    DB.load().then(function () {
+      var ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      render();
+    });
+  }, 6000);
+
   function wireLive() {
     var prev = null;
     DB.onError = function (m) { toast(m, 'bad'); };

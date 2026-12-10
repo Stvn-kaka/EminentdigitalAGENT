@@ -383,3 +383,22 @@ input[type="color"].sw-custom { width: 30px; height: 30px; padding: 0; border: 0
 .howto { margin: 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.5; }
 @media (max-width: 899px) { #tour { right: 12px; left: 12px; width: auto; bottom: auto; top: 66px; } }
 @media (prefers-reduced-motion: reduce) { #tour { animation: none; } }
+
+/* research */
+.ask-box textarea { width: 100%; }
+.ask-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 10px; }
+.ask-foot .muted { flex: 1 1 260px; }
+.qa-list { display: grid; gap: var(--gap); margin-top: var(--gap); }
+.qa-top { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
+.qa-top .qq { display: block; font-size: 15.5px; font-weight: 600; line-height: 1.4; }
+.qa-r { display: flex; gap: 6px; align-items: center; flex: none; }
+.ans { margin-top: 12px; font-size: 15px; line-height: 1.6; max-width: 70ch; }
+.ans p { margin: 0 0 10px; } .ans ul { margin: 0 0 10px; padding-left: 20px; } .ans li { margin: 3px 0; }
+.srcs { margin-top: 12px; display: grid; gap: 6px; }
+.srcs b { font-size: 13px; color: var(--ink-2); }
+.srcs a { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.srcs a span { font-size: 12.5px; color: var(--ink-3); }
+.srcs a:hover { border-color: var(--accent); }
+.working::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.4s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+@media (prefers-reduced-motion: reduce) { .working::after { animation: none; content: '...'; } }
