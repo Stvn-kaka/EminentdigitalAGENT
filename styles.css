@@ -402,3 +402,45 @@ input[type="color"].sw-custom { width: 30px; height: 30px; padding: 0; border: 0
 .working::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.4s steps(4, end) infinite; }
 @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
 @media (prefers-reduced-motion: reduce) { .working::after { animation: none; content: '...'; } }
+
+.askbar { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 14.5px; cursor: pointer; }
+.askbar:hover { border-color: var(--accent); }
+.askbar .ic { color: var(--accent); flex: none; }
+.askbar > span:nth-child(2) { flex: 1; min-width: 0; }
+.askbar .askgo { flex: none; background: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+
+.chk { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.chk input { width: 18px; height: 18px; accent-color: var(--accent); }
+.fig { margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; max-width: 640px; }
+.fig figcaption { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart .cl { fill: var(--ink-2); font-size: 12.5px; } .chart .cv { fill: var(--ink); font-size: 12.5px; font-weight: 600; } .chart .sm { font-size: 11px; }
+.chart .cb { fill: var(--accent); } .chart .cg { stroke: var(--line); stroke-width: 1; } .chart .cp { stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; } .chart .cd { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+/* presentation viewer: always light, like paper */
+#deck { --ink: #14201A; --ink-2: #3B4A42; --ink-3: #66756D; --line: #D7DED9; --surface: #FFFFFF; position: fixed; inset: 0; z-index: 200; background: #E9EEEA; color: var(--ink); display: flex; flex-direction: column; }
+.deck-ui { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+.deck-ui .deck-count { flex: 1; text-align: center; font-size: 13px; color: var(--ink-3); }
+.deck-ex { display: flex; gap: 6px; }
+.deck-stage { flex: 1; min-height: 0; padding: 14px; display: flex; }
+#deck .slide { display: none; flex: 1; background: #fff; border-radius: 14px; box-shadow: 0 2px 14px rgba(20,32,26,.12); padding: clamp(18px, 4vw, 48px); overflow: auto; flex-direction: column; }
+#deck .slide.on { display: flex; }
+#deck h1 { font-family: 'Newsreader', Georgia, serif; font-weight: 600; font-size: clamp(26px, 5vw, 46px); line-height: 1.15; margin: auto 0 0; }
+#deck .sub { margin: 14px 0 auto; color: var(--ink-3); font-size: clamp(14px, 2vw, 18px); }
+#deck h2 { font-family: 'Newsreader', Georgia, serif; font-weight: 600; font-size: clamp(22px, 3.6vw, 34px); line-height: 1.2; margin: 0 0 18px; }
+#deck ul { margin: 0; padding-left: 22px; font-size: clamp(16px, 2.3vw, 22px); line-height: 1.5; }
+#deck li { margin: 0 0 10px; }
+#deck .sbody { display: grid; gap: 20px; align-items: start; } #deck .sbody.two { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+#deck .fig { border: 0; padding: 0; max-width: none; margin: 0; }
+#deck .k-title { background: var(--accent); color: var(--accent-ink); } #deck .k-title .sub { color: inherit; opacity: .85; }
+#deck .srcl { font-size: 13px; color: var(--ink-2); padding-left: 20px; overflow-wrap: anywhere; } #deck .srcl span { color: var(--ink-3); }
+.deck-nav { display: flex; justify-content: center; gap: 12px; padding: 10px 12px 16px; }
+.deck-nav .btn[disabled] { opacity: .35; }
+@media print {
+  body.deck-open > *:not(#deck) { display: none !important; }
+  #deck { position: static; background: #fff; display: block; }
+  .deck-ui, .deck-nav { display: none !important; }
+  .deck-stage { display: block; padding: 0; }
+  #deck .slide { display: flex !important; box-shadow: none; border-radius: 0; height: 100vh; page-break-after: always; break-after: page; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: landscape; margin: 10mm; }
+}
+#deck .chart .cl, #deck .chart .cv { font-size: 15px; } #deck .chart .sm { font-size: 13px; }

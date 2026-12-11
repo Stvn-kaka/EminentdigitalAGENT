@@ -184,7 +184,7 @@
     function mLead(r) { return { id: r.id, name: r.name, source: r.source, stage: r.stage, note: r.note, campaign: r.campaign || '', created: r.created_at }; }
     function mCampaign(r) { return { id: r.id, name: r.name, status: r.status, spend: num(r.spend), leads: r.leads, won: r.won, revenue: num(r.revenue), clicks: 0, scaled: r.scaled }; }
 
-    function mQuestion(r) { return { id: r.id, user: r.user_name || '', userId: r.user_id, text: r.question, status: r.status, answer: r.answer || '', created: r.created_at, answered: r.answered_at }; }
+    function mQuestion(r) { return { wantDeck: !!r.want_deck, id: r.id, user: r.user_name || '', userId: r.user_id, text: r.question, status: r.status, answer: r.answer || '', created: r.created_at, answered: r.answered_at }; }
 
     function readLocal() { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } }
 
@@ -356,8 +356,9 @@
       },
       setRole: async function (id, role) { var u = find(state.team, id); if (u) u.role = role; await upd('profiles', id, { role: role }); return u; },
       /* ---- research questions (answered by the engine) ---- */
-      askQuestion: async function (text) {
-        var r = await client().from('questions').insert({ question: text, user_name: me.name }).select().single();
+      askQuestion: async function (text, wantDeck) {
+        var row = { question: text, user_name: me.name }; if (wantDeck) row.want_deck = true;
+        var r = await client().from('questions').insert(row).select().single();
         if (r.error) throw new Error(friendly(r.error));
         var q = mQuestion(r.data); state.questions.unshift(q); return q;
       },
@@ -484,12 +485,17 @@
     },
     onChange: null,
     onError: null,
-    askQuestion: function (text) {
+    askQuestion: function (text, wantDeck) {
       var q = { id: nid('q'), user: 'You', userId: null, text: text, status: 'researching', answer: '', created: new Date().toISOString(), answered: null };
       state.questions.unshift(q); persist();
       setTimeout(function () {
         q.status = 'done'; q.answered = new Date().toISOString();
-        q.answer = JSON.stringify({ answer: 'This is a sample answer. In your live workspace your agent searches the web for each question, reads the pages it finds and writes the answer here with links to its sources.', confidence: 'medium', sources: [], caveats: 'Demo mode: nothing was searched.' });
+        var sample = { answer: 'This is a sample answer. In your live workspace your agent searches the web for each question, reads the pages it finds and writes the answer here with links to its sources.', confidence: 'medium', sources: [{ title: 'Example source', url: 'https://example.com' }], caveats: 'Demo mode: nothing was searched and these figures are made up.' };
+        if (wantDeck) {
+          sample.charts = [{ type: 'bar', title: 'Sample: cost per lead by channel', unit: '$', labels: ['Facebook', 'Instagram', 'Google', 'WhatsApp'], values: [4.2, 5.1, 7.8, 3.4], note: 'Sample numbers for the demo.' }, { type: 'line', title: 'Sample: leads per week', unit: '', labels: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6'], values: [18, 22, 21, 30, 34, 41] }];
+          sample.slides = [{ title: 'The short answer', bullets: ['Sample point one, written in plain words', 'Sample point two with a number to remember', 'Sample point three: what to do next'] }, { title: 'Where the money goes', bullets: ['WhatsApp is cheapest per lead', 'Google costs the most'], chart: 0 }, { title: 'Is it growing?', bullets: ['Leads have more than doubled in six weeks'], chart: 1 }];
+        }
+        q.answer = JSON.stringify(sample);
         persist(); if (DEMO_DB.onChange) DEMO_DB.onChange();
       }, 2500);
       return Promise.resolve(q);

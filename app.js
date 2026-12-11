@@ -97,7 +97,7 @@
     { id: 'tasks', label: 'Tasks', icon: 'tasks', roles: ALL },
     { id: 'approvals', label: 'Approvals', icon: 'checkc', roles: ALL, badge: true },
     { id: 'leads', label: 'Leads', icon: 'users', roles: ALL },
-    { id: 'research', label: 'Research', icon: 'search', roles: ALL },
+    { id: 'research', label: 'Ask AI', icon: 'search', roles: ALL },
     { id: 'performance', label: 'Performance', icon: 'chart', roles: ['admin', 'dev'] },
     { id: 'agents', label: 'Agents', icon: 'bot', roles: ALL },
     { id: 'connectors', label: 'Connectors', icon: 'plug', roles: ['admin', 'dev'] },
@@ -187,7 +187,7 @@
       var list = items.filter(function (n) { return ids.indexOf(n.id) >= 0; });
       return list.length ? '<div class="nav-group"><span>' + title + '</span>' + list.map(link).join('') + '</div>' : '';
     };
-    var bottomIds = ['overview', 'tasks', 'approvals', 'leads'];
+    var bottomIds = ['overview', 'tasks', 'approvals', 'research'];
     var bottom = items.filter(function (n) { return bottomIds.indexOf(n.id) >= 0; }).map(function (n) {
       return '<button data-act="go" data-to="' + n.id + '"' + (route.view === n.id ? ' aria-current="page"' : '') + '>' + icon(n.icon, 22) + '<span>' + n.label + '</span>' + (n.badge && pend ? '<span class="badge">' + pend + '</span>' : '') + '</button>';
     }).join('');
@@ -196,7 +196,7 @@
     $('#app').innerHTML =
       '<aside class="side" aria-label="Main">' +
         '<div class="brand"><span class="mark">' + esc(cfg.brand.charAt(0)) + '</span><b>' + esc(cfg.brand) + '</b></div>' +
-        group('Work', ['overview', 'tasks', 'approvals', 'leads', 'performance']) +
+        group('Work', ['overview', 'tasks', 'approvals', 'leads', 'research', 'performance']) +
         group('System', ['agents', 'connectors', 'activity']) +
         group('Admin', ['team', 'settings']) +
         '<div class="foot">' +
@@ -282,7 +282,8 @@
       return '<button class="row" data-act="open-task" data-id="' + t.id + '" style="--c:' + SC[t.status] + '"><time class="num">' + t.time + '</time><span class="dot"></span><span><b>' + esc(t.title) + '</b><small>' + esc(agentName(t.agent)) + ', ' + ST[t.status][0].toLowerCase() + '</small></span></button>';
     }).join('') + '</div>' : emptyBox('Nothing scheduled', 'Tasks planned for today appear here.');
 
-    return '<div class="grid">' +
+    var askBar = '<button class="askbar" data-act="go" data-to="research" style="grid-column:1/-1">' + icon('search', 19) + '<span>Ask your agent to research anything, with charts and slides if you want them</span><span class="askgo">Ask AI</span></button>';
+    return '<div class="grid">' + askBar +
       '<section class="card brief-card c-8"><div class="brief' + (intro ? ' intro' : '') + '"><p>' + p1 + '</p><p>' + p2 + '</p>' + (p3 ? '<p>' + p3 + '</p>' : '') + '<p>' + p4 + '</p></div></section>' +
       '<section class="card c-4"><div class="health"><h2 class="ch" style="margin:0">Is it working?</h2>' + ring + '<span class="chip t-' + h.band.k + '">' + h.band.label + '</span></div><div class="counts">' + counts + '</div></section>' +
       '<div class="kpis c-12">' + kpis + '</div>' +
@@ -598,9 +599,127 @@
       '</section></div>';
   }
 
+  /* ============ charts, slides and presentations ============ */
+  function cleanCharts(arr) {
+    return (Array.isArray(arr) ? arr : []).map(function (c) {
+      if (!c || (c.type !== 'bar' && c.type !== 'line') || !Array.isArray(c.labels) || !Array.isArray(c.values)) return null;
+      var n = Math.min(c.labels.length, c.values.length, 12), labels = [], values = [];
+      for (var i = 0; i < n; i++) { var v = Number(c.values[i]); if (isFinite(v) && c.values[i] !== null && c.values[i] !== '') { labels.push(String(c.labels[i]).slice(0, 40)); values.push(v); } }
+      if (values.length < 2) return null;
+      return { type: c.type, title: String(c.title || '').slice(0, 120), unit: String(c.unit || '').slice(0, 12), labels: labels, values: values, note: String(c.note || '').slice(0, 200) };
+    }).filter(Boolean).slice(0, 4);
+  }
+  function cleanSlides(arr, nCharts) {
+    return (Array.isArray(arr) ? arr : []).map(function (x) {
+      if (!x || typeof x.title !== 'string') return null;
+      var ci = Number.isInteger(x.chart) && x.chart >= 0 && x.chart < nCharts ? x.chart : null;
+      return { title: x.title.slice(0, 120), bullets: (Array.isArray(x.bullets) ? x.bullets : []).map(function (b) { return String(b).slice(0, 220); }).filter(Boolean).slice(0, 6), chart: ci };
+    }).filter(Boolean).slice(0, 10);
+  }
+  function fmtVal(v, u) {
+    var t = Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : String(Math.round(v * 100) / 100);
+    if (u === '%') return t + '%';
+    return u ? u + (u.length > 1 ? ' ' : '') + t : t;
+  }
+  function trunc(t, n) { t = String(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function barSvg(c) {
+    var n = c.values.length, rowH = 34, W = 560, lab = 170, pad = 70, H = n * rowH + 6, max = Math.max.apply(null, c.values.map(Math.abs)) || 1, o = '';
+    c.labels.forEach(function (l, i) {
+      var y = i * rowH + 3, w = Math.max(3, (W - lab - pad) * Math.abs(c.values[i]) / max);
+      o += '<text x="0" y="' + (y + rowH / 2 + 4) + '" class="cl">' + esc(trunc(l, 25)) + '</text><rect x="' + lab + '" y="' + (y + 5) + '" width="' + w.toFixed(1) + '" height="' + (rowH - 12) + '" rx="5" class="cb"/><text x="' + (lab + w + 7).toFixed(1) + '" y="' + (y + rowH / 2 + 4) + '" class="cv">' + esc(fmtVal(c.values[i], c.unit)) + '</text>';
+    });
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(c.title) + '">' + o + '</svg>';
+  }
+  function lineSvg(c) {
+    var W = 560, H = 230, L = 46, R = 22, T = 16, B = 36, n = c.values.length;
+    var lo = Math.min.apply(null, c.values), hi = Math.max.apply(null, c.values), span = (hi - lo) || Math.abs(hi) || 1; lo -= span * 0.08; hi += span * 0.08;
+    var X = function (i) { return L + (W - L - R) * i / (n - 1); }, Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); }, o = '';
+    for (var g = 0; g < 4; g++) { var gv = lo + (hi - lo) * g / 3, gy = Y(gv).toFixed(1); o += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" class="cg"/><text x="' + (L - 6) + '" y="' + (+gy + 4) + '" text-anchor="end" class="cl sm">' + esc(fmtVal(gv, c.unit)) + '</text>'; }
+    o += '<polyline class="cp" fill="none" points="' + c.values.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' ') + '"/>';
+    var step = Math.ceil(n / 6);
+    c.values.forEach(function (v, i) {
+      o += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="4" class="cd"/>';
+      if (n <= 8 || i === n - 1) o += '<text x="' + X(i).toFixed(1) + '" y="' + (Y(v) - 9).toFixed(1) + '" text-anchor="middle" class="cv sm">' + esc(fmtVal(v, c.unit)) + '</text>';
+      if (i % step === 0 || i === n - 1) o += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" class="cl sm">' + esc(trunc(c.labels[i], 10)) + '</text>';
+    });
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(c.title) + '">' + o + '</svg>';
+  }
+  function chartHtml(c) { return '<figure class="fig"><figcaption>' + esc(c.title) + '</figcaption>' + (c.type === 'line' ? lineSvg(c) : barSvg(c)) + (c.note ? '<p class="muted small">' + esc(c.note) + '</p>' : '') + '</figure>'; }
+
+  var deck = null;
+  function deckModel(q) {
+    var r = parseAnswer(q.answer), out = [{ kind: 'title', title: q.text, sub: cfg.brand + ', ' + new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) }], used = {};
+    r.slides.forEach(function (x) { if (x.chart != null) used[x.chart] = 1; out.push({ kind: 'content', title: x.title, bullets: x.bullets, chart: x.chart != null ? r.charts[x.chart] : null }); });
+    r.charts.forEach(function (c, i) { if (!used[i]) out.push({ kind: 'content', title: c.title, bullets: [], chart: c }); });
+    if (r.sources.length || r.caveats) out.push({ kind: 'sources', title: 'Sources and things to check', bullets: r.caveats ? [r.caveats] : [], sources: r.sources });
+    return out;
+  }
+  function slideHtml(sl, i) {
+    var inner;
+    if (sl.kind === 'title') inner = '<h1>' + esc(sl.title) + '</h1><p class="sub">' + esc(sl.sub) + '</p>';
+    else if (sl.kind === 'sources') inner = '<h2>' + esc(sl.title) + '</h2>' + (sl.bullets.length ? '<ul>' + sl.bullets.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' : '') + '<ol class="srcl">' + sl.sources.map(function (x) { return '<li>' + esc(x.title || host(x.url)) + ' <span>' + esc(x.url) + '</span></li>'; }).join('') + '</ol>';
+    else inner = '<h2>' + esc(sl.title) + '</h2><div class="sbody' + (sl.chart ? ' two' : '') + '">' + (sl.bullets.length ? '<ul>' + sl.bullets.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' : '') + (sl.chart ? chartHtml(sl.chart) : '') + '</div>';
+    return '<section class="slide k-' + sl.kind + (i === deck.i ? ' on' : '') + '" aria-label="Slide ' + (i + 1) + '">' + inner + '</section>';
+  }
+  function openDeck(id) {
+    var q = byId(S.questions, id); if (!q) return;
+    deck = { q: q, slides: deckModel(q), i: 0 };
+    var el = document.createElement('div'); el.id = 'deck'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Presentation');
+    el.innerHTML = '<div class="deck-ui"><button class="btn sm" data-act="deck-close">' + icon('x', 15) + 'Close</button><span class="deck-count" aria-live="polite"></span><span class="deck-ex"><button class="btn sm" data-act="deck-pdf">PDF</button><button class="btn sm" data-act="deck-pptx">PowerPoint</button></span></div>' +
+      '<div class="deck-stage">' + deck.slides.map(slideHtml).join('') + '</div>' +
+      '<div class="deck-nav"><button class="btn" data-act="deck-prev" aria-label="Previous slide">' + icon('chevron', 18).replace('<svg', '<svg style="transform:rotate(180deg)"') + '</button><button class="btn primary" data-act="deck-next" aria-label="Next slide">' + icon('chevron', 18) + '</button></div>';
+    document.body.appendChild(el); document.body.classList.add('deck-open');
+    var x0 = null;
+    el.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', function (e) { if (x0 == null) return; var dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) deckStep(dx < 0 ? 1 : -1); }, { passive: true });
+    deckStep(0); var cb = el.querySelector('[data-act="deck-close"]'); if (cb) cb.focus();
+  }
+  function deckStep(d) {
+    if (!deck) return;
+    deck.i = Math.max(0, Math.min(deck.slides.length - 1, deck.i + d));
+    $$('#deck .slide').forEach(function (n, i) { n.classList.toggle('on', i === deck.i); });
+    var c = $('#deck .deck-count'); if (c) c.textContent = (deck.i + 1) + ' of ' + deck.slides.length;
+    var p = $('#deck [data-act="deck-prev"]'), nx = $('#deck [data-act="deck-next"]'); if (p) p.disabled = deck.i === 0; if (nx) nx.disabled = deck.i === deck.slides.length - 1;
+  }
+  function closeDeck() { var el = $('#deck'); if (el) el.remove(); document.body.classList.remove('deck-open'); deck = null; }
+  function fileBase() { return (deck ? deck.q.text : 'research').replace(/[^A-Za-z0-9 ]+/g, '').trim().slice(0, 50).replace(/\s+/g, '-') || 'research'; }
+  function loadScript(src) {
+    return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { no(new Error('Could not load the PowerPoint maker. Check your connection.')); }; document.head.appendChild(s); });
+  }
+  async function exportPptx() {
+    if (!deck) return;
+    toast('Building your PowerPoint…');
+    try {
+      if (!window.PptxGenJS) await loadScript('pptxgen.bundle.js');
+      var P = new window.PptxGenJS(), acc = String(cfg.accent || '#0E7A53').replace('#', ''); P.layout = 'LAYOUT_WIDE'; P.title = deck.q.text;
+      deck.slides.forEach(function (sl) {
+        var s = P.addSlide(); s.background = { color: 'FFFFFF' };
+        if (sl.kind === 'title') {
+          s.background = { color: acc };
+          s.addText(sl.title, { x: 0.7, y: 2.0, w: 11.9, h: 2.2, fontSize: 38, bold: true, color: 'FFFFFF', valign: 'middle' });
+          s.addText(sl.sub, { x: 0.7, y: 4.4, w: 11.9, h: 0.6, fontSize: 18, color: 'FFFFFF' });
+          return;
+        }
+        s.addText(sl.title, { x: 0.6, y: 0.35, w: 12.1, h: 0.95, fontSize: 28, bold: true, color: '14201A', valign: 'middle' });
+        if (sl.kind === 'sources') {
+          var lines = sl.bullets.map(function (b) { return { text: b, options: { bullet: true, breakLine: true } }; }).concat(sl.sources.map(function (x) { return { text: (x.title || host(x.url)) + '  ' + x.url, options: { bullet: true, breakLine: true } }; }));
+          if (lines.length) s.addText(lines, { x: 0.6, y: 1.5, w: 12.1, h: 5.2, fontSize: 14, color: '3B4A42', valign: 'top' });
+          return;
+        }
+        var hasC = !!sl.chart, bw = hasC ? 5.6 : 12.1;
+        if (sl.bullets.length) s.addText(sl.bullets.map(function (b) { return { text: b, options: { bullet: true, breakLine: true } }; }), { x: 0.6, y: 1.5, w: bw, h: 5.2, fontSize: 20, color: '2A3A32', valign: 'top', paraSpaceAfter: 8 });
+        if (hasC) {
+          var c = sl.chart, data = [{ name: c.title || 'Data', labels: c.labels, values: c.values }];
+          s.addChart(c.type === 'line' ? P.charts.LINE : P.charts.BAR, data, { x: sl.bullets.length ? 6.5 : 1.5, y: 1.5, w: sl.bullets.length ? 6.3 : 10.3, h: 5.1, barDir: 'bar', chartColors: [acc], showValue: true, valAxisLabelFontSize: 11, catAxisLabelFontSize: 12, dataLabelFontSize: 11, showLegend: false, showTitle: !!c.title, title: c.title, titleFontSize: 14 });
+        }
+      });
+      await P.writeFile({ fileName: fileBase() + '.pptx' });
+    } catch (e) { toast(e.message || 'Could not make the PowerPoint.', 'bad'); }
+  }
+
   /* ============ research ============ */
   function parseAnswer(raw) {
-    var out = { answer: '', confidence: '', sources: [], caveats: '' };
+    var out = { answer: '', confidence: '', sources: [], caveats: '', charts: [], slides: [] };
     if (!raw) return out;
     var t = String(raw).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     var a = t.indexOf('{'), b = t.lastIndexOf('}');
@@ -611,6 +730,8 @@
           out.answer = j.answer; out.confidence = String(j.confidence || '').toLowerCase();
           out.caveats = typeof j.caveats === 'string' ? j.caveats : '';
           out.sources = (Array.isArray(j.sources) ? j.sources : []).filter(function (x) { return x && typeof x.url === 'string' && /^https?:\/\//i.test(x.url); }).slice(0, 8);
+          out.charts = cleanCharts(j.charts);
+          out.slides = cleanSlides(j.slides, out.charts.length);
           return out;
         }
       } catch (e) { /* fall through to plain text */ }
@@ -635,7 +756,8 @@
       var r = parseAnswer(q.answer);
       var conf = r.confidence === 'high' ? '<span class="chip t-win">' + icon('check', 13) + 'High confidence</span>' : r.confidence === 'medium' ? '<span class="chip t-warn">Medium confidence</span>' : r.confidence === 'low' ? '<span class="chip t-loss">' + icon('alert', 13) + 'Low confidence, double check</span>' : '';
       st = conf;
-      body = '<div class="ans">' + proseHtml(r.answer) + '</div>' +
+      var deckBtns = (r.slides.length || r.charts.length) ? '<div class="acts"><button class="btn sm primary" data-act="deck-open" data-id="' + q.id + '">' + icon('play', 15) + 'Present</button></div>' : '';
+      body = '<div class="ans">' + proseHtml(r.answer) + '</div>' + r.charts.map(chartHtml).join('') + deckBtns +
         (r.caveats ? '<div class="callout">' + icon('alert', 16) + '<div>' + esc(r.caveats) + '</div></div>' : '') +
         (r.sources.length ? '<div class="srcs"><b>Sources</b>' + r.sources.map(function (x) { return '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.title || host(x.url)) + '<span>' + esc(host(x.url)) + '</span></a>'; }).join('') + '</div>' : '<p class="muted small">No sources were returned for this answer. Treat it with care.</p>');
     } else if (q.status === 'failed' || stale) {
@@ -652,6 +774,7 @@
     var head = '<div class="page-head"><div><p>Ask your agent to look something up. It searches the web, reads what it finds and answers with the sources, so you can check it yourself.</p></div></div>';
     if (!DB.demo && S.researchReady === false) return head + '<div class="card"><div class="empty"><b>Research is not switched on yet</b>Your admin needs to finish one setup step. After that you can ask questions here.</div></div>';
     var form = '<div class="card ask-box"><label class="f" for="askIn" style="margin-top:0">Your question</label><textarea class="in" id="askIn" rows="3" maxlength="2000" placeholder="For example: what do real estate companies in Nigeria usually pay per lead on Facebook ads?"></textarea>' +
+      '<label class="chk"><input type="checkbox" id="askDeck" checked> <span>Also make charts and slides I can present or download</span></label>' +
       '<div class="ask-foot"><span class="muted small">Answers come from the web and can be wrong. Check the sources before you act on anything important.</span><button class="btn primary" data-act="ask-send">' + icon('sparkle', 16) + 'Ask</button></div></div>';
     var rows = list.length ? list.map(qCard).join('') : '<div class="card"><div class="empty"><b>No questions yet</b>Ask something above. Your questions and answers are kept here.</div></div>';
     return head + form + '<div class="qa-list">' + rows + '</div>';
@@ -661,7 +784,7 @@
     var text = ta.value.trim();
     if (text.length < 3) return toast('Type your question first.', 'bad');
     var btn = $('[data-act="ask-send"]'); if (btn) btn.disabled = true;
-    try { await DB.askQuestion(text); } catch (e) { if (btn) btn.disabled = false; return toast(e.message || 'Could not send your question.', 'bad'); }
+    var dk = $('#askDeck'); try { await DB.askQuestion(text, !!(dk && dk.checked)); } catch (e) { if (btn) btn.disabled = false; return toast(e.message || 'Could not send your question.', 'bad'); }
     toast('On it. Research usually takes under a minute.');
     render();
   }
@@ -949,7 +1072,7 @@
       { v: 'approvals', nav: 'approvals', t: 'Approvals', x: 'Your agent drafts, you decide. Replies, posts and ad changes wait here. Edit a draft before approving if you like. Nothing goes out until you approve.' },
       { v: 'leads', nav: 'leads', t: 'Leads', x: 'Every enquiry in one list. Change a lead’s stage as you talk to them and your conversion rate updates on its own.' }
     ];
-    S2.splice(6, 0, { v: 'research', nav: 'research', t: 'Research', x: 'Ask a question and your agent searches the web, reads the sources and answers with links so you can check it. Good for competitors, prices and market questions.' });
+    S2.splice(6, 0, { v: 'research', nav: 'research', t: 'Ask AI', x: 'Ask a question and your agent searches the web, reads the sources and answers with links so you can check it. Good for competitors, prices and market questions.' });
     if (has('performance')) S2.push({ v: 'performance', nav: 'performance', t: 'Performance', x: 'Where money goes and what comes back. Charts show leads and revenue per day, and each campaign gets a verdict: earning or losing money.' });
     S2.push({ v: 'agents', nav: 'agents', t: 'Agents', x: 'Your agent works as a team of specialists. Each has a job and a health score. Pause or start any of them.' });
     if (has('connectors')) S2.push({ v: 'connectors', nav: 'connectors', t: 'Connectors', x: 'The tools your agent uses, like Meta Ads, WhatsApp and Canva. See what is connected, what needs attention, and connect more.' });
@@ -1037,6 +1160,12 @@
       case 'approve': return decide(id, 'approved');
       case 'reject': return decide(id, 'rejected');
       case 'ask-send': return sendQuestion();
+      case 'deck-open': return openDeck(id);
+      case 'deck-close': return closeDeck();
+      case 'deck-prev': return deckStep(-1);
+      case 'deck-next': return deckStep(1);
+      case 'deck-pdf': return window.print();
+      case 'deck-pptx': return exportPptx();
       case 'ask-retry': try { await DB.retryQuestion(id); toast('Trying again.'); } catch (ex) { toast(ex.message, 'bad'); } return render();
       case 'ask-delete': try { await DB.deleteQuestion(id); } catch (ex) { toast(ex.message, 'bad'); } return render();
       case 'add-lead': return openAddLead();
@@ -1068,6 +1197,7 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && user) { e.preventDefault(); return ovl ? closeOverlay() : openPalette(); }
     if (e.key === '/' && user && !ovl && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); return openPalette(); }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id === 'askIn') { e.preventDefault(); return sendQuestion(); }
+    if (deck) { if (e.key === 'Escape') return closeDeck(); if (e.key === 'ArrowRight' || e.key === 'PageDown') return deckStep(1); if (e.key === 'ArrowLeft' || e.key === 'PageUp') return deckStep(-1); }
     if (e.key === 'Escape' && ovl) return closeOverlay();
     if (e.key === 'Escape' && tour) return tourEnd(true);
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.task[role="button"]')) { e.preventDefault(); return openTask(e.target.dataset.id); }
