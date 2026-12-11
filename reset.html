@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Updating…</title>
+<style>body{font:17px/1.5 system-ui,sans-serif;background:#F3F5F1;color:#14201A;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center}b{display:block;font-size:20px;margin-bottom:6px}</style></head>
+<body><div><b id="t">Updating your app…</b><span id="s">Clearing the old copy. This takes a second.</span></div>
+<script>
+(async function () {
+  var ok = true;
+  try { var regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(function (r) { return r.unregister(); })); } catch (e) { ok = false; }
+  try { var keys = await caches.keys(); await Promise.all(keys.map(function (k) { return caches.delete(k); })); } catch (e) { ok = false; }
+  document.getElementById('t').textContent = 'Done. Opening the app…';
+  setTimeout(function () { location.replace('./?v=' + Date.now()); }, 700);
+})();
+</script></body></html>
