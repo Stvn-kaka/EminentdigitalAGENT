@@ -127,6 +127,7 @@
   }
   function isDark() { return cfg.theme === 'dark' || (cfg.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches); }
   function setSetting(path, val) {
+    if (path === 'notify.push' && !DB.demo) return pushToggle(val);
     var parts = path.split('.'), o = cfg;
     while (parts.length > 1) o = o[parts.shift()];
     o[parts[0]] = val;
@@ -586,7 +587,7 @@
         row('Replying to customers', 'Applies to the Inbox agent once the engine is connected.', sw('ask.replies', cfg.ask.replies)) +
       '</section>' +
       '<section class="card"><div class="chead"><h2>Notifications</h2></div>' +
-        row('Alerts on this device', 'Approvals, failures and new leads.', sw('notify.push', cfg.notify.push)) +
+        row('Alerts on this device', 'Approvals, failed tasks and new leads, even when the app is closed.', sw('notify.push', DB.demo ? cfg.notify.push : devPushOn())) +
         row('Alerts on WhatsApp', 'Sent through the engine when it is connected.', sw('notify.whatsapp', cfg.notify.whatsapp)) +
         row('Daily email digest', 'A short summary each morning.', sw('notify.email', cfg.notify.email)) +
         row('Try it on this device', 'On iPhone, add the app to your Home Screen first.', '<button class="btn" data-act="test-notify">' + icon('bell', 16) + 'Send a test</button>') +
@@ -1021,6 +1022,33 @@
     }
   }
 
+  /* ---- push alerts on this device (live mode) ---- */
+  var PUSHFLAG = 'eda.push.on';
+  function devPushOn() { try { return localStorage.getItem(PUSHFLAG) === '1' && 'Notification' in window && Notification.permission === 'granted'; } catch (e) { return false; } }
+  function b64uToBytes(b) { var p = '='.repeat((4 - b.length % 4) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')), o = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) o[i] = r.charCodeAt(i); return o; }
+  async function pushToggle(on) {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) throw new Error('Alerts are not available in this browser. On iPhone, add the app to your Home Screen and open it from there.');
+      var reg = await navigator.serviceWorker.ready;
+      if (on) {
+        var perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+        if (perm !== 'granted') throw new Error('Notifications are blocked. Allow them in your browser or phone settings, then try again.');
+        var key = await DB.pushKey();
+        var sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
+        await DB.pushSave(sub);
+        localStorage.setItem(PUSHFLAG, '1'); toast('Alerts are on for this device.');
+      } else {
+        var s0 = await reg.pushManager.getSubscription();
+        if (s0) { await DB.pushRemove(s0.endpoint); await s0.unsubscribe(); }
+        localStorage.removeItem(PUSHFLAG); toast('Alerts are off for this device.');
+      }
+    } catch (e) { toast(e.message || 'Could not change alerts.', 'bad'); }
+    render();
+  }
+  async function pushDropQuiet() {
+    try { if (DB.demo || !devPushOn()) return; var reg = await navigator.serviceWorker.ready, s0 = await reg.pushManager.getSubscription(); if (s0) { await DB.pushRemove(s0.endpoint); await s0.unsubscribe(); } localStorage.removeItem(PUSHFLAG); } catch (e) { /* best effort */ }
+  }
+
   /* ---- notifications on this device ---- */
   async function testNotify() {
     if (!('Notification' in window)) return toast('This browser does not support notifications.', 'bad');
@@ -1245,7 +1273,7 @@
     DB.onChange = function () {
       if (!user) return;
       var n = pendingApprovals().length;
-      if (prev != null && n > prev) { toast('New approval waiting.'); if (cfg.notify.push) notifyDevice(cfg.brand, 'An approval is waiting for you.', 'approval'); }
+      if (prev != null && n > prev) { toast('New approval waiting.'); if (DB.demo && cfg.notify.push) notifyDevice(cfg.brand, 'An approval is waiting for you.', 'approval'); }
       prev = n;
       var ae = document.activeElement;
       if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
@@ -1267,7 +1295,7 @@
     var seen = false; try { seen = !!localStorage.getItem('eda.tour.' + user.id); } catch (e) { seen = true; }
     if (!seen) setTimeout(function () { if (user && !tour && !ovl && route.view === 'overview') tourStart(); }, 900);
   }
-  async function signOut() { closeOverlay(); await DB.signOut(); user = null; location.hash = ''; showLogin(); }
+  async function signOut() { closeOverlay(); await pushDropQuiet(); await DB.signOut(); user = null; location.hash = ''; showLogin(); }
   async function submitLogin(email, pw) {
     var btn = $('#loginBtn'), err = $('#loginError'); err.textContent = ''; btn.disabled = true; btn.textContent = 'Signing in…';
     try { user = await DB.signIn(email, pw); S = await DB.load(); cfg = DB.getSettings(); applySettings(); enter(); }

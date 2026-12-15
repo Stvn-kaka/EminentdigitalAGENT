@@ -254,6 +254,18 @@
           return await loadMe(r.data.session.user);
         } catch (e) { return null; }
       },
+      /* ---- push alerts for this device ---- */
+      pushKey: async function () {
+        var r = await fetch(EDA_CONFIG.SUPABASE_URL + '/functions/v1/notify', { headers: { apikey: EDA_CONFIG.SUPABASE_ANON_KEY } });
+        if (!r.ok) throw new Error('Alerts are not set up on the server yet.');
+        return (await r.json()).publicKey;
+      },
+      pushSave: async function (sub) {
+        var j = sub.toJSON ? sub.toJSON() : sub;
+        var r = await client().from('push_subscriptions').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' });
+        if (r.error) throw new Error('Could not save alerts for this device. ' + friendly(r.error));
+      },
+      pushRemove: async function (endpoint) { await client().from('push_subscriptions').delete().eq('endpoint', endpoint); },
       signOut: async function () {
         me = null; loadedOnce = false;
         try { if (rt) { client().removeChannel(rt); } } catch (e) { /* ignore */ }
