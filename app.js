@@ -87,7 +87,7 @@
     dev: { control: 1, connect: 1, settings: 1, money: 1, logs: 1 },
     staff: { approve: 1 }
   };
-  var ROLE_LABEL = { admin: 'Admin', dev: 'Developer', staff: 'Staff' };
+  var ROLE_LABEL = { admin: 'Admin', dev: 'Developer', staff: 'Staff', pending: 'Waiting for approval' };
   function can(p) { return !!(user && PERMS[user.role] && PERMS[user.role][p]); }
   function canApprove(a) { return a.kind === 'Ad change' ? (can('approve') && can('money')) : can('approve'); }
 
@@ -556,7 +556,7 @@
     var rows = S.team.map(function (u) {
       var me = u.id === user.id;
       return '<tr><td><div style="display:flex;align-items:center;gap:10px"><span class="av">' + esc(initials(u.name)) + '</span><div><b style="font-weight:600">' + esc(u.name) + (me ? ' (you)' : '') + '</b><div class="muted small">' + esc(u.email) + '</div></div></div></td>' +
-        '<td><select class="in" style="width:auto;min-height:36px;padding:5px 10px" data-act="role" data-id="' + u.id + '" aria-label="Role for ' + esc(u.name) + '"' + (me ? ' disabled' : '') + '>' + ['admin', 'dev', 'staff'].map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + ROLE_LABEL[r] + '</option>'; }).join('') + '</select></td>' +
+        '<td><select class="in" style="width:auto;min-height:36px;padding:5px 10px" data-act="role" data-id="' + u.id + '" aria-label="Role for ' + esc(u.name) + '"' + (me ? ' disabled' : '') + '>' + (u.role === 'pending' ? ['pending', 'staff', 'dev', 'admin'] : ['admin', 'dev', 'staff']).map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + (r === 'pending' ? 'Waiting: choose a role' : ROLE_LABEL[r]) + '</option>'; }).join('') + '</select></td>' +
         '<td><span class="chip t-' + (u.status === 'Active' ? 'win' : 'neutral') + '">' + u.status + '</span></td><td class="muted small">' + (u.last ? ago(u.last) : 'Not yet') + '</td></tr>';
     }).join('');
     var yes = function (v) { return v ? 'Yes' : 'No'; }, row = function (l, a, d, s) { return '<tr><td>' + l + '</td><td>' + yes(a) + '</td><td>' + yes(d) + '</td><td>' + yes(s) + '</td></tr>'; };

@@ -191,6 +191,7 @@
     async function loadMe(user) {
       var p = await client().from('profiles').select('*').eq('id', user.id).maybeSingle();
       if (p.error || !p.data) throw new Error('Your account is not set up yet. Ask an admin.');
+      if (p.data.role === 'pending') throw new Error('Your account is waiting for approval. Ask your admin to give you access, then sign in again.');
       me = { id: p.data.id, name: p.data.name || user.email, email: p.data.email, role: p.data.role, status: p.data.status };
       client().from('profiles').update({ last_seen: new Date().toISOString() }).eq('id', me.id).then(function () {}, function () {});
       subscribe();
@@ -364,7 +365,7 @@
       },
       updateLead: async function (id, patch) { var l = find(state.leads, id); if (l) Object.assign(l, patch); await upd('leads', id, { stage: patch.stage }); return l; },
       inviteMember: function () {
-        return Promise.reject(new Error('Add people in Supabase: Authentication, Users, Add user. They appear here after their first sign-in. One-tap email invites come with the engine step.'));
+        return Promise.reject(new Error('Add them in Supabase: Authentication, Users, Add user. They show up here as Waiting for approval, then you choose their role.'));
       },
       setRole: async function (id, role) { var u = find(state.team, id); if (u) u.role = role; await upd('profiles', id, { role: role }); return u; },
       /* ---- research questions (answered by the engine) ---- */
